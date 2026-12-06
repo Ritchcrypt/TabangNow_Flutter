@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import '../widgets/public_auth_background.dart';
 
 import '../services/registration_service.dart';
 import '../widgets/public_auth_branding_header.dart';
+import '../widgets/searchable_barangay_picker.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -23,7 +25,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final TextEditingController _confirmationController = TextEditingController();
 
   bool _submitting = false;
-  bool _ageConfirmed = false;
   bool _obscurePassword = true;
   bool _obscureConfirmation = true;
   List<Map<String, dynamic>> _barangays = <Map<String, dynamic>>[];
@@ -88,6 +89,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
   }
 
+  Map<int, String> get _barangayOptions => {
+    for (final barangay in _barangays)
+      if (_nullableInt(barangay['id']) case final int id)
+        id: (barangay['name']?.toString().trim().isNotEmpty ?? false)
+            ? barangay['name'].toString().trim() : 'Barangay #$id',
+  };
+
   @override
   void dispose() {
     _nameController.dispose();
@@ -105,19 +113,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return;
     }
 
-    if (!_ageConfirmed) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Confirm that your date of birth is accurate and that you are at least 18 years old.',
-            ),
-          ),
-        );
-      return;
-    }
-
     setState(() => _submitting = true);
 
     try {
@@ -128,7 +123,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
         address: _addressController.text,
         barangayId: _selectedBarangayId!,
         dateOfBirth: _dateOfBirthController.text,
-        ageConfirmation: _ageConfirmed,
         password: _passwordController.text,
         passwordConfirmation: _confirmationController.text,
       );
@@ -289,7 +283,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       data: theme,
       child: Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
-      body: SafeArea(
+      body: PublicAuthBackground(child: SafeArea(
         top: true,
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
@@ -329,15 +323,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               color: theme.colorScheme.onSurface,
                               fontSize: 30,
                               fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Public registration creates a Resident account. Administrator approval is required before you can log in.',
-                            style: TextStyle(
-                              color: theme.colorScheme.onSurfaceVariant,
-                              fontSize: 16,
-                              height: 1.4,
                             ),
                           ),
                           const SizedBox(height: 24),
@@ -427,151 +412,81 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 : null,
                           ),
                           const SizedBox(height: 14),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.primaryContainer
-                                  .withValues(alpha: 0.35),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: theme.colorScheme.primary.withValues(
-                                  alpha: 0.22,
-                                ),
+                          TextFormField(
+                            controller: _dateOfBirthController,
+                            readOnly: true,
+                            onTap: _submitting ? null : _pickDateOfBirth,
+                            decoration: _fieldDecoration(
+                              hint: 'Date of birth (18+)',
+                              icon: Icons.cake_outlined,
+                              suffixIcon: const Icon(
+                                Icons.calendar_month_outlined,
                               ),
                             ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Text(
-                                  'Resident age requirement',
-                                  style: TextStyle(
-                                    color: theme.colorScheme.onSurface,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  'Resident registration is limited to persons 18 years old or older. Your information remains subject to administrator review before activation.',
-                                  style: TextStyle(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                    height: 1.4,
-                                  ),
-                                ),
-                                const SizedBox(height: 14),
-                                TextFormField(
-                                  controller: _dateOfBirthController,
-                                  readOnly: true,
-                                  onTap: _submitting ? null : _pickDateOfBirth,
-                                  decoration: _fieldDecoration(
-                                    hint: 'Date of birth',
-                                    icon: Icons.cake_outlined,
-                                    suffixIcon: const Icon(
-                                      Icons.calendar_month_outlined,
-                                    ),
-                                  ),
-                                  validator: (value) {
-                                    final text = value?.trim() ?? '';
-                                    if (text.isEmpty) {
-                                      return 'Select your date of birth.';
-                                    }
-
-                                    final parsed = DateTime.tryParse(text);
-                                    if (parsed == null) {
-                                      return 'Enter a valid date of birth.';
-                                    }
-
-                                    if (parsed.isAfter(
-                                      _latestEligibleBirthDate,
-                                    )) {
-                                      return 'Resident registration is limited to persons 18 years old or older.';
-                                    }
-
-                                    if (parsed.isBefore(
-                                      _earliestEligibleBirthDate,
-                                    )) {
-                                      return 'Enter a plausible date of birth.';
-                                    }
-
-                                    return null;
-                                  },
-                                ),
-                                const SizedBox(height: 10),
-                                CheckboxListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  controlAffinity:
-                                      ListTileControlAffinity.leading,
-                                  value: _ageConfirmed,
-                                  onChanged: _submitting
-                                      ? null
-                                      : (value) {
-                                          setState(() {
-                                            _ageConfirmed = value ?? false;
-                                          });
-                                        },
-                                  title: Text(
-                                    'I certify that the date of birth I entered is accurate and that I am at least 18 years old.',
-                                    style: TextStyle(
-                                      color: theme.colorScheme.onSurface,
-                                      fontSize: 13,
-                                      height: 1.35,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          DropdownButtonFormField<int>(
-                            initialValue: _selectedBarangayId,
-                            isExpanded: true,
-                            dropdownColor: theme.colorScheme.surface,
-                            style: TextStyle(
-                              color: theme.colorScheme.onSurface,
-                            ),
-                            decoration: _fieldDecoration(
-                              hint: 'Barangay of residence',
-                              icon: Icons.location_city_outlined,
-                            ).copyWith(labelText: 'Barangay of residence'),
-                            items: _barangays
-                                .map((barangay) {
-                                  final id = _nullableInt(barangay['id']);
-
-                                  if (id == null) {
-                                    return null;
-                                  }
-
-                                  final name =
-                                      barangay['name']?.toString().trim() ?? '';
-
-                                  return DropdownMenuItem<int>(
-                                    value: id,
-                                    child: Text(
-                                      name.isEmpty ? 'Barangay #$id' : name,
-                                    ),
-                                  );
-                                })
-                                .whereType<DropdownMenuItem<int>>()
-                                .toList(growable: false),
-                            onChanged: _submitting || _loadingBarangays
-                                ? null
-                                : (value) {
-                                    setState(() {
-                                      _selectedBarangayId = value;
-                                    });
-                                  },
                             validator: (value) {
-                              if (_loadingBarangays) {
-                                return 'Barangays are still loading.';
+                              final text = value?.trim() ?? '';
+                              if (text.isEmpty) {
+                                return 'Select your date of birth.';
                               }
 
-                              if (value == null) {
-                                return 'Select the barangay where you live.';
+                              final parsed = DateTime.tryParse(text);
+                              if (parsed == null) {
+                                return 'Enter a valid date of birth.';
+                              }
+
+                              if (parsed.isAfter(
+                                _latestEligibleBirthDate,
+                              )) {
+                                return 'Resident registration is limited to persons 18 years old or older.';
+                              }
+
+                              if (parsed.isBefore(
+                                _earliestEligibleBirthDate,
+                              )) {
+                                return 'Enter a plausible date of birth.';
                               }
 
                               return null;
                             },
+                          ),
+                          const SizedBox(height: 14),
+                          FormField<int>(
+                            key: ValueKey<int?>(_selectedBarangayId),
+                            initialValue: _selectedBarangayId,
+                            validator: (value) => _loadingBarangays
+                                ? 'Barangays are still loading.'
+                                : value == null || !_barangayOptions.containsKey(value)
+                                    ? 'Select the barangay where you live.' : null,
+                            builder: (field) => InkWell(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: _submitting || _loadingBarangays || _barangayOptions.isEmpty
+                                  ? null : () async {
+                                    final selected = await showDialog<int>(
+                                      context: context,
+                                      builder: (_) => SearchableBarangayPicker(
+                                        options: _barangayOptions,
+                                        selectedId: _selectedBarangayId,
+                                      ),
+                                    );
+                                    if (!mounted || !field.mounted || selected == null ||
+                                        !_barangayOptions.containsKey(selected)) {
+                                      return;
+                                    }
+                                    field.didChange(selected);
+                                    setState(() => _selectedBarangayId = selected);
+                                  },
+                              child: InputDecorator(
+                                decoration: _fieldDecoration(
+                                  hint: 'Barangay of residence',
+                                  icon: Icons.location_city_outlined,
+                                  suffixIcon: const Icon(Icons.arrow_drop_down),
+                                ).copyWith(labelText: 'Barangay of residence',
+                                  errorText: field.errorText,
+                                  enabled: !_submitting && !_loadingBarangays),
+                                isEmpty: _selectedBarangayId == null,
+                                child: Text(_barangayOptions[_selectedBarangayId] ?? 'Select barangay'),
+                              ),
+                            ),
                           ),
                           if (_loadingBarangays) ...<Widget>[
                             const SizedBox(height: 8),
@@ -638,6 +553,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               return null;
                             },
                           ),
+                          SizedBox(height: 24, child: ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: _passwordController,
+                            builder: (context, value, _) => value.text.isEmpty
+                                ? const SizedBox.shrink()
+                                : Text('Password strength: ${_passwordStrength(value.text)}',
+                                    style: TextStyle(color: theme.colorScheme.onSurfaceVariant,
+                                      fontSize: 12, fontWeight: FontWeight.w600)),
+                          )),
                           const SizedBox(height: 14),
                           TextFormField(
                             controller: _confirmationController,
@@ -669,7 +592,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 ? null
                                 : 'Passwords do not match.',
                           ),
-                          const SizedBox(height: 22),
+                          const SizedBox(height: 8),
+                          Center(child: Text('DERU approval is required before login.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: theme.colorScheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w600))),
+                          const SizedBox(height: 16),
                           SizedBox(
                             width: double.infinity,
                             child: FilledButton(
@@ -719,7 +647,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             ),
           ),
         ),
-      ),
+      )),
       ),
     );
   }
@@ -731,4 +659,14 @@ int? _nullableInt(Object? value) {
   }
 
   return int.tryParse(value?.toString() ?? '');
+}
+
+String _passwordStrength(String password) {
+  var score = password.length >= 8 ? 1 : 0;
+  if (password.length >= 12) score++;
+  if (RegExp(r'[a-z]').hasMatch(password) && RegExp(r'[A-Z]').hasMatch(password)) score++;
+  if (RegExp(r'[0-9]').hasMatch(password)) score++;
+  if (RegExp(r'[^A-Za-z0-9]').hasMatch(password)) score++;
+  if (password.length < 8) return 'Weak';
+  return score >= 4 ? 'Strong' : score >= 3 ? 'Fair' : 'Weak';
 }

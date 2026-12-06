@@ -81,7 +81,7 @@ void main() {
 
       for (final marker in <String>[
         "'Users'",
-        'Manage admin, official, tanod, and resident accounts.',
+        'Manage DERU, official, and resident accounts.',
         'Total Users',
         'Online',
         'Offline',
@@ -130,8 +130,8 @@ void main() {
       'At least 12 characters with uppercase, lowercase, number, and symbol.',
       'Create User',
       'Save Changes',
-      'Tanod account synchronization',
-      'Tanod Roster placeholder',
+      'Select a supported account role before saving.',
+      "'label': 'DERU'",
     ]) {
       expect(
         form,
@@ -140,6 +140,8 @@ void main() {
       );
     }
 
+    expect(form, isNot(contains("'value': 'tanod'")));
+    expect(form, isNot(contains('Tanod account synchronization')));
     expect(form, isNot(contains('Temporary Password')));
 
     expect(form, isNot(contains('Reset Password to')));

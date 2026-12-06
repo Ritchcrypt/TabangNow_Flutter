@@ -24,6 +24,36 @@ class ReportService {
   final AuthService authService;
   final http.Client _client;
 
+  Map<String, String> _liveQuery({required String period, required String category,
+      required String searchField, required String query, String? dateFrom, String? dateTo}) => {
+    'period': period,
+    if (category != 'all') 'categories[]': category,
+    if (query.trim().isNotEmpty) 'q': query.trim(),
+    'search_field': searchField,
+    if (period == 'custom' && dateFrom != null) 'date_from': dateFrom,
+    if (period == 'custom' && dateTo != null) 'date_to': dateTo,
+  };
+
+  Future<Map<String, dynamic>> liveIndex({required String period, required String category,
+      required String searchField, required String query, String? dateFrom, String? dateTo}) async {
+    final uri = Uri.parse('$baseUrl/api/v1/reports/live').replace(queryParameters: _liveQuery(
+      period: period, category: category, searchField: searchField, query: query,
+      dateFrom: dateFrom, dateTo: dateTo));
+    final response = await _client.get(uri, headers: await _headers());
+    return _jsonResponse(response);
+  }
+
+  Future<DownloadedReportPdf> livePdf({required String period, required String category,
+      required String searchField, required String query, required String mode,
+      List<String> selected = const [], String? dateFrom, String? dateTo}) async {
+    final uri = Uri.parse('$baseUrl/api/v1/reports/live/pdf').replace(queryParameters: _liveQuery(
+      period: period, category: category, searchField: searchField, query: query,
+      dateFrom: dateFrom, dateTo: dateTo));
+    final response = await _client.post(uri, headers: {...await _headers(), 'Content-Type':'application/json'},
+      body: jsonEncode({'mode':mode, 'selected':selected}));
+    return _pdfResponse(response, fallbackFileName: 'tabangnow-report.pdf');
+  }
+
   Future<Map<String, dynamic>> index({
     required String period,
     required String metric,

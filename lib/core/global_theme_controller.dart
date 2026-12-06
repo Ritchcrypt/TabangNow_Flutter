@@ -202,15 +202,15 @@ class TabangNowThemeController {
         suffixIconColor: textMuted,
         border: OutlineInputBorder(
           borderSide: BorderSide(color: borderStrong),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
         ),
         enabledBorder: OutlineInputBorder(
           borderSide: BorderSide(color: borderStrong),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
         ),
         focusedBorder: OutlineInputBorder(
           borderSide: BorderSide(color: accent, width: 2),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
         ),
       ),
 
@@ -220,6 +220,7 @@ class TabangNowThemeController {
           foregroundColor: primaryForeground,
           disabledBackgroundColor: surfaceSoft,
           disabledForegroundColor: textFaint,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),
 
@@ -229,6 +230,7 @@ class TabangNowThemeController {
           foregroundColor: primaryForeground,
           disabledBackgroundColor: surfaceSoft,
           disabledForegroundColor: textFaint,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),
 
@@ -236,6 +238,7 @@ class TabangNowThemeController {
         style: OutlinedButton.styleFrom(
           foregroundColor: accent,
           side: BorderSide(color: borderStrong),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),
 
@@ -251,6 +254,7 @@ class TabangNowThemeController {
       ),
 
       dialogTheme: DialogThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         backgroundColor: surface,
         surfaceTintColor: surface,
         titleTextStyle: textTheme.titleLarge?.copyWith(
@@ -261,6 +265,7 @@ class TabangNowThemeController {
       ),
 
       popupMenuTheme: PopupMenuThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         color: surface,
         surfaceTintColor: surface,
         textStyle: textTheme.bodyMedium?.copyWith(color: textMain),
@@ -275,6 +280,9 @@ class TabangNowThemeController {
       ),
 
       snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: borderStrong)),
         backgroundColor: isDark
             ? const Color(0xFF1E293B)
             : const Color(0xFF0F172A),

@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../core/app_capabilities.dart';
 import '../core/app_role.dart';
+import '../core/report_presentation.dart';
 import '../core/tabangnow_theme.dart';
 import '../services/auth_service.dart';
 import '../services/report_service.dart';
@@ -31,7 +32,22 @@ class _ReportsScreenState extends State<ReportsScreen> {
   bool _pdfBusy = false;
   String? _error;
   String _period = 'week';
-  String _metric = 'total';
+  String _metric = 'all';
+  String _searchField = 'all';
+  String _query = '';
+  final _searchController = TextEditingController();
+  static const _categories = <String, String>{
+    'all': 'All records', 'incidents': 'Total Incidents', 'active': 'Active Incidents',
+    'critical': 'Critical Incidents', 'resolved': 'Resolved Incidents',
+    'distress': 'Distress Signals / SOS', 'feedback': 'Resident Feedback',
+    'duty': 'Officials On Duty',
+  };
+  static const _searchFields = <String, String>{
+    'all': 'All fields', 'category': 'Category', 'name': 'Name',
+    'severity': 'Severity', 'location': 'Barangay / location', 'status': 'Status',
+    'datetime': 'Date & time',
+  };
+  bool get _showSeverity => const ['all','incidents','active','critical','resolved'].contains(_metric);
   DateTimeRange? _customRange;
   Map<String, dynamic> _data = <String, dynamic>{};
 
@@ -64,6 +80,18 @@ class _ReportsScreenState extends State<ReportsScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _search() async {
+    if (_loading || _pdfBusy) return;
+    setState(() => _query = _searchController.text.trim());
+    await _load();
+  }
+
   Future<void> _load() async {
     if (!_canViewReports) {
       setState(() {
@@ -79,9 +107,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
     });
 
     try {
-      final response = await _service.index(
+      final response = await _service.liveIndex(
         period: _period,
-        metric: _metric,
+        category: _metric,
+        searchField: _searchField,
+        query: _query,
         dateFrom: _dateFrom,
         dateTo: _dateTo,
       );
@@ -93,7 +123,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
       final data = _map(response['data']);
       final options = _mapList(response['period_options']);
       final serverPeriod = _text(data['period'], _period);
-      final serverMetric = _text(data['selected_metric'], _metric);
 
       if (serverPeriod == 'custom') {
         final from = _tryDate(data['date_from']);
@@ -110,7 +139,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
           _periodOptions = options;
         }
         _period = serverPeriod;
-        _metric = serverMetric;
         _loading = false;
         _error = null;
       });
@@ -127,7 +155,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   Future<void> _changePeriod(String? value) async {
-    if (value == null || value == _period) {
+    if (_loading || _pdfBusy || value == null || value == _period) {
       return;
     }
 
@@ -168,28 +196,22 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   Future<void> _selectMetric(String metric) async {
-    if (_loading || metric == _metric) {
+    if (_loading || _pdfBusy || metric == _metric) {
       return;
     }
 
     setState(() {
       _metric = metric;
+      if (!_showSeverity && _searchField == 'severity') _searchField = 'all';
     });
 
     await _load();
   }
 
-  Future<void> _downloadMetricPdf([String? metric]) async {
-    final targetMetric = metric ?? _metric;
-
-    await _generatePdf(
-      () => _service.metricPdf(
-        period: _period,
-        metric: targetMetric,
-        dateFrom: _dateFrom,
-        dateTo: _dateTo,
-      ),
-    );
+  Future<void> _previewPdf() async {
+    await _generatePdf(() => _service.livePdf(period: _period, category: _metric,
+      searchField: _searchField, query: _query, mode: 'preview_all',
+      dateFrom: _dateFrom, dateTo: _dateTo), previewOnly: true);
   }
 
   Future<void> _selectRecordsPdf() async {
@@ -212,6 +234,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
     }
 
     final selected = <String>{};
+    final period = _period, category = _metric, searchField = _searchField, query = _query;
+    final dateFrom = _dateFrom, dateTo = _dateTo;
 
     final choice = await showModalBottomSheet<_PdfSelection>(
       context: context,
@@ -231,7 +255,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Text(
-                        'Select Records for PDF',
+                        'Select Records',
                         style: TextStyle(
                           color: palette.textMain,
                           fontSize: 20,
@@ -257,7 +281,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                               value: checked,
                               contentPadding: EdgeInsets.zero,
                               title: Text(
-                                _text(record['title'], 'Untitled record'),
+                                reportRecordLabel(record),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -282,7 +306,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         children: <Widget>[
                           Expanded(
                             child: OutlinedButton.icon(
-                              onPressed: () {
+                              onPressed: selectable.length > 500 ? null : () {
                                 Navigator.of(sheetContext).pop(
                                   const _PdfSelection(
                                     all: true,
@@ -297,7 +321,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: FilledButton.icon(
-                              onPressed: selected.isEmpty
+                              onPressed: selected.isEmpty || selected.length > 500
                                   ? null
                                   : () {
                                       Navigator.of(sheetContext).pop(
@@ -330,19 +354,16 @@ class _ReportsScreenState extends State<ReportsScreen> {
     }
 
     await _generatePdf(
-      () => _service.selectedPdf(
-        period: _period,
-        metric: _metric,
-        selectionMode: choice.all ? 'all' : 'selected',
-        recordKeys: choice.keys,
-        dateFrom: _dateFrom,
-        dateTo: _dateTo,
+      () => _service.livePdf(
+        period: period, category: category, searchField: searchField, query: query,
+        mode: choice.all ? 'download_all' : 'download_selected',
+        selected: choice.keys, dateFrom: dateFrom, dateTo: dateTo,
       ),
     );
   }
 
   Future<void> _generatePdf(
-    Future<DownloadedReportPdf> Function() generate,
+    Future<DownloadedReportPdf> Function() generate, {bool previewOnly = false}
   ) async {
     if (_pdfBusy) {
       return;
@@ -354,14 +375,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     try {
       final pdf = await generate();
-      final savedFile = await _savePdfCopy(pdf);
+      final savedFile = previewOnly ? await _savePdfPreview(pdf) : await _savePdfCopy(pdf);
 
       if (!mounted) {
         return;
       }
 
       _show(
-        'PDF saved as ${pdf.fileName}. Opening it now. Use the PDF viewer Print/Share menu for a physical or digital copy.',
+        previewOnly ? 'Opening PDF preview.' : 'PDF saved as ${pdf.fileName}. Opening it now. Use the PDF viewer Print/Share menu for a physical or digital copy.',
       );
 
       final result = await OpenFilex.open(savedFile.path);
@@ -384,6 +405,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
         });
       }
     }
+  }
+
+  Future<File> _savePdfPreview(DownloadedReportPdf pdf) async {
+    final root = await getTemporaryDirectory();
+    final file = File('${root.path}${Platform.pathSeparator}${pdf.fileName}');
+    await file.writeAsBytes(pdf.bytes, flush: true);
+    return file;
   }
 
   Future<File> _savePdfCopy(DownloadedReportPdf pdf) async {
@@ -424,7 +452,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
       );
     }
 
-    final summary = _map(_data['summary']);
     final records = _mapList(_data['records']);
 
     return RefreshIndicator(
@@ -524,50 +551,38 @@ class _ReportsScreenState extends State<ReportsScreen> {
           else if (_error != null)
             _ErrorCard(message: _error!, onRetry: _load)
           else ...<Widget>[
-            _MetricGrid(
-              selectedMetric: _metric,
-              busy: _pdfBusy,
-              metrics: <_MetricDefinition>[
-                _MetricDefinition(
-                  key: 'total',
-                  label: 'Total Incidents',
-                  value: _int(summary['total_incidents']),
-                  helper: 'All incident records in the selected timeline',
-                ),
-                _MetricDefinition(
-                  key: 'active',
-                  label: 'Active Incidents',
-                  value: _int(summary['active_incidents']),
-                  helper: 'All current non-terminal incident statuses',
-                ),
-                _MetricDefinition(
-                  key: 'critical',
-                  label: 'Critical Incidents',
-                  value: _int(summary['critical_incidents']),
-                  helper: 'Unresolved critical-priority incidents',
-                ),
-                _MetricDefinition(
-                  key: 'resolved',
-                  label: 'Resolved Incidents',
-                  value: _int(summary['resolved_incidents']),
-                  helper: 'Resolved / completed / closed incidents',
-                ),
-                _MetricDefinition(
-                  key: 'distress',
-                  label: 'Distress Signals / SOS',
-                  value: _int(summary['distress_signals']),
-                  helper: 'Emergency SOS records in the selected timeline',
-                ),
-                _MetricDefinition(
-                  key: 'tanod',
-                  label: 'Tanod On Duty',
-                  value: _int(summary['tanod_on_duty']),
-                  helper: 'Current Tanod roster duty status',
-                ),
-              ],
-              onSelect: _selectMetric,
-              onDownload: _downloadMetricPdf,
+            DropdownButtonFormField<String>(
+              initialValue: _metric, isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Category'),
+              items: _categories.entries.map((e) => DropdownMenuItem(value:e.key, child:Text(e.value))).toList(),
+              onChanged: _loading || _pdfBusy ? null : (value) { if (value != null) _selectMetric(value); },
             ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: _searchField, isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Search field'),
+              items: _searchFields.entries.where((e) => _showSeverity || e.key != 'severity').map((e) => DropdownMenuItem(value:e.key, child:Text(e.key == 'name' && _showSeverity ? 'Record / details' : e.value))).toList(),
+              onChanged: _loading || _pdfBusy ? null : (value) {
+                if (value == null) return;
+                setState(() => _searchField = value);
+                _search();
+              },
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _searchController, maxLength: 120,
+              enabled: !_loading && !_pdfBusy,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _search(),
+              decoration: InputDecoration(labelText: 'Search records', counterText: '',
+                suffixIcon: IconButton(tooltip: 'Search', onPressed: _loading || _pdfBusy ? null : _search, icon: const Icon(Icons.search))),
+            ),
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              OutlinedButton.icon(onPressed: records.isEmpty || records.length > 500 || _pdfBusy ? null : _previewPdf,
+                icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('Preview')),
+              OutlinedButton(onPressed: _query.isEmpty || _pdfBusy ? null : () { _searchController.clear(); _search(); }, child: const Text('Clear search')),
+            ]),
             const SizedBox(height: 16),
             _Surface(
               child: Column(
@@ -590,7 +605,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                             ),
                             const SizedBox(height: 5),
                             Text(
-                              '${_periodLabel()} · Tap any record to preview it without leaving Reports.',
+                              '${records.length} matching records · ${_periodLabel()} · Tap any record to preview it without leaving Reports.',
                               style: TextStyle(
                                 color: palette.textMuted,
                                 fontSize: 12,
@@ -605,7 +620,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                             ? null
                             : _selectRecordsPdf,
                         icon: const Icon(Icons.checklist_rounded),
-                        label: const Text('Select Records PDF'),
+                        label: const Text('Download'),
                       ),
                     ],
                   ),
@@ -614,7 +629,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     _EmptyPanel(
                       title: 'No records found',
                       message:
-                          'No ${_selectedMetricLabel().toLowerCase()} records were recorded during ${_periodLabel().toLowerCase()}.',
+                          'No records match the selected category, date range and search.',
                     )
                   else
                     for (
@@ -683,16 +698,20 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     value: _text(record['category'], '—'),
                   ),
                   _PreviewRow(
-                    label: 'Details',
-                    value: _text(record['title'], '—'),
+                    label: 'Name',
+                    value: _text(record['name'], 'Not identified'),
                   ),
-                  _PreviewRow(
+                  if (isIncidentReport(record))
+                    _PreviewRow(label: 'Incident', value: reportRecordLabel(record))
+                  else if (reportRecordSubtitle(record).isNotEmpty)
+                    _PreviewRow(label: 'Record', value: reportRecordSubtitle(record)),
+                  if (record['has_severity'] == true) _PreviewRow(
                     label: 'Severity',
                     value: _text(record['severity'], '—'),
                   ),
                   _PreviewRow(
-                    label: 'Barangay Areas',
-                    value: _text(record['barangay'], '—'),
+                    label: 'Barangay / location',
+                    value: _reportLocation(record),
                   ),
                   _PreviewRow(
                     label: 'Status',
@@ -715,150 +734,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
       _text(_data['period_label'], _fallbackPeriodLabel(_period));
 
   String _selectedMetricLabel() =>
-      _text(_data['selected_metric_label'], _fallbackMetricLabel(_metric));
+      _categories[_metric] ?? 'All records';
 
   void _show(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
-  }
-}
-
-class _MetricGrid extends StatelessWidget {
-  const _MetricGrid({
-    required this.selectedMetric,
-    required this.busy,
-    required this.metrics,
-    required this.onSelect,
-    required this.onDownload,
-  });
-
-  final String selectedMetric;
-  final bool busy;
-  final List<_MetricDefinition> metrics;
-  final ValueChanged<String> onSelect;
-  final ValueChanged<String> onDownload;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = (constraints.maxWidth - 10) / 2;
-
-        return Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: metrics
-              .map(
-                (metric) => _MetricCard(
-                  width: width,
-                  metric: metric,
-                  selected: metric.key == selectedMetric,
-                  busy: busy,
-                  onSelect: () => onSelect(metric.key),
-                  onDownload: () => onDownload(metric.key),
-                ),
-              )
-              .toList(growable: false),
-        );
-      },
-    );
-  }
-}
-
-class _MetricCard extends StatelessWidget {
-  const _MetricCard({
-    required this.width,
-    required this.metric,
-    required this.selected,
-    required this.busy,
-    required this.onSelect,
-    required this.onDownload,
-  });
-
-  final double width;
-  final _MetricDefinition metric;
-  final bool selected;
-  final bool busy;
-  final VoidCallback onSelect;
-  final VoidCallback onDownload;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = TabangNowTheme.of(context);
-
-    return Container(
-      width: width,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: selected ? palette.accentSoft : palette.surface,
-        borderRadius: BorderRadius.circular(17),
-        border: Border.all(
-          color: selected ? palette.accentText : palette.border,
-          width: selected ? 2 : 1,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          InkWell(
-            onTap: onSelect,
-            borderRadius: BorderRadius.circular(12),
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: Text(
-                          metric.label.toUpperCase(),
-                          style: TextStyle(
-                            color: palette.accentText,
-                            fontSize: 9,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.35,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    metric.value.toString(),
-                    style: TextStyle(
-                      color: palette.textMain,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    metric.helper,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: palette.textMuted,
-                      fontSize: 10,
-                      height: 1.3,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: busy ? null : onDownload,
-              icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
-              label: const Text('Download PDF'),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }
 
@@ -915,25 +796,27 @@ class _RecordCard extends StatelessWidget {
             ),
             const SizedBox(height: 9),
             Text(
-              _text(record['title'], 'Untitled record'),
+              reportRecordLabel(record),
               style: TextStyle(
                 color: palette.textMain,
                 fontSize: 14,
                 fontWeight: FontWeight.w800,
               ),
             ),
+            if (reportRecordSubtitle(record).isNotEmpty)
+              Text(reportRecordSubtitle(record), style: TextStyle(color: palette.textMuted, fontSize: 12)),
             const SizedBox(height: 8),
             Wrap(
               spacing: 12,
               runSpacing: 6,
               children: <Widget>[
-                _TinyMeta(
+                if (record['has_severity'] == true) _TinyMeta(
                   label: 'Severity',
                   value: _text(record['severity'], '—'),
                 ),
                 _TinyMeta(
-                  label: 'Barangay',
-                  value: _text(record['barangay'], '—'),
+                  label: 'Barangay / location',
+                  value: _reportLocation(record),
                 ),
                 _TinyMeta(label: 'Status', value: _text(record['status'], '—')),
               ],
@@ -1116,20 +999,6 @@ class _ErrorCard extends StatelessWidget {
   }
 }
 
-class _MetricDefinition {
-  const _MetricDefinition({
-    required this.key,
-    required this.label,
-    required this.value,
-    required this.helper,
-  });
-
-  final String key;
-  final String label;
-  final int value;
-  final String helper;
-}
-
 class _PdfSelection {
   const _PdfSelection({required this.all, required this.keys});
 
@@ -1160,18 +1029,18 @@ List<Map<String, dynamic>> _mapList(dynamic value) {
       .toList(growable: false);
 }
 
+String _reportLocation(Map<String, dynamic> record) {
+  final display = _text(record['display_location']);
+  if (display.isNotEmpty) return display;
+  final barangay = _text(record['barangay'], '—');
+  final location = _text(record['preview_location']);
+  return location.isEmpty || location == '—' || location == barangay ? barangay : '$barangay · $location';
+}
+
 String _text(dynamic value, [String fallback = '']) {
   final text = value?.toString().trim() ?? '';
 
   return text.isEmpty ? fallback : text;
-}
-
-int _int(dynamic value) {
-  if (value is int) {
-    return value;
-  }
-
-  return int.tryParse(value?.toString() ?? '') ?? 0;
 }
 
 DateTime? _tryDate(dynamic value) {
@@ -1200,16 +1069,5 @@ String _fallbackPeriodLabel(String period) {
     'year' => 'This Year',
     'custom' => 'Custom / Previous Dates',
     _ => 'Reports',
-  };
-}
-
-String _fallbackMetricLabel(String metric) {
-  return switch (metric) {
-    'active' => 'Active Incidents',
-    'critical' => 'Critical Incidents',
-    'resolved' => 'Resolved Incidents',
-    'distress' => 'Distress Signals / SOS',
-    'tanod' => 'Tanod On Duty',
-    _ => 'Total Incidents',
   };
 }

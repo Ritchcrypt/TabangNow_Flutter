@@ -34,7 +34,7 @@ void main() {
     }
   });
 
-  test('Reports screen matches Capstone 18 metric and timeline workflow', () {
+  test('Reports screen matches December live category, search and timeline workflow', () {
     final screen = File('lib/screens/reports_screen.dart').readAsStringSync();
 
     for (final marker in <String>[
@@ -51,21 +51,33 @@ void main() {
       'Critical Incidents',
       'Resolved Incidents',
       'Distress Signals / SOS',
-      'Tanod On Duty',
+      'Officials On Duty',
+      'Resident Feedback',
+      'All records',
+      'Search field',
+      'Search records',
+      'Name',
+      'Barangay / location',
+      'Date & time',
+      "Text('Preview')",
       'Records Breakdown',
       'Tap any record to preview it without leaving Reports.',
       'Record Preview',
-      'Select Records PDF',
-      'Download PDF',
+      "Text('Download')",
       'Download All',
       'Selected (',
     ]) {
       expect(screen, contains(marker), reason: 'Missing report marker: $marker');
     }
 
+    expect(screen, isNot(contains("Text('Preview PDF')")));
+    expect(screen, isNot(contains("Text('Select Records PDF')")));
     expect(screen, isNot(contains("'Case PDF'")));
     expect(screen, isNot(contains("'Cases Filed'")));
     expect(screen, isNot(contains("'Tanod Response Summary'")));
+    expect(screen, isNot(contains('Tanod On Duty')));
+    expect(screen, contains('_service.liveIndex('));
+    expect(screen, contains('_service.livePdf('));
   });
 
   test('ReportService uses metric, custom range, and selected-record APIs', () {
@@ -75,6 +87,9 @@ void main() {
       '/api/v1/reports',
       '/api/v1/reports/pdf',
       '/api/v1/reports/selection/pdf',
+      '/api/v1/reports/live',
+      '/api/v1/reports/live/pdf',
+      "'search_field': searchField",
       "'metric': metric",
       "'date_from': dateFrom",
       "'date_to': dateTo",

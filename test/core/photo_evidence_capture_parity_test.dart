@@ -29,8 +29,8 @@ void main() {
     expect(cameraScreen, isNot(contains('startVideoRecording')));
     expect(cameraScreen, isNot(contains('recordVideo')));
 
-    expect(incident, contains('Take Evidence Photo'));
-    expect(incident, contains('Choose Existing Evidence'));
+    expect(incident, contains('Take Attachment Photo'));
+    expect(incident, contains('Choose Attachments'));
 
     expect(complaintCreate, contains('Take Supporting Feedback Photo'));
     expect(complaintCreate, contains('Choose Existing Picture'));

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_role.dart';
+import '../widgets/global_sos_overlay.dart';
 import '../services/auth_service.dart';
+import 'emergency_type_directory_screen.dart';
 import '../services/distress_signal_service.dart';
 import 'distress_signal_detail_screen.dart';
 
@@ -20,7 +23,16 @@ class DistressSignalScreen extends StatefulWidget {
 
 class _DistressSignalScreenState extends State<DistressSignalScreen> {
   late final DistressSignalService _service;
+  bool get _resident => AppRoleX.fromRaw(widget.user['role']?.toString() ?? '') == AppRole.resident;
+  bool get _deru => AppRoleX.fromRaw(widget.user['role']?.toString() ?? '') == AppRole.admin;
 
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
+  String _searchField = 'all';
+  String _status = '';
+  int _page = 1;
+  int _lastPage = 1;
+  int _total = 0;
   bool _loading = true;
   bool _deleting = false;
   String? _error;
@@ -33,6 +45,21 @@ class _DistressSignalScreenState extends State<DistressSignalScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _search() {
+    if (_loading || _deleting) {
+      return;
+    }
+    _query = _searchController.text.trim();
+    _page = 1;
+    _load();
+  }
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -40,14 +67,23 @@ class _DistressSignalScreenState extends State<DistressSignalScreen> {
     });
 
     try {
-      final alerts = await _service.index();
+      var result = await _service.index(page: _page, query: _query, status: _status, searchField: _searchField, residentView: _resident);
+      if (!mounted) {
+        return;
+      }
+      if (result.currentPage > result.lastPage) {
+        result = await _service.index(page: result.lastPage, query: _query, status: _status, searchField: _searchField, residentView: _resident);
+      }
 
       if (!mounted) {
         return;
       }
 
       setState(() {
-        _alerts = alerts;
+        _alerts = result.alerts;
+        _page = result.currentPage;
+        _lastPage = result.lastPage;
+        _total = result.total;
         _loading = false;
       });
     } on AuthException catch (exception) {
@@ -81,7 +117,7 @@ class _DistressSignalScreenState extends State<DistressSignalScreen> {
       return;
     }
 
-    final code = _text(alert['alert_code'], 'this distress signal');
+    final code = distressDisplayCode(alert);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
@@ -123,9 +159,15 @@ class _DistressSignalScreenState extends State<DistressSignalScreen> {
       }
 
       setState(() {
-        _alerts.removeWhere((item) => _asInt(item['id']) == id);
+        if (_alerts.length == 1 && _page > 1) {
+          _page--;
+        }
         _deleting = false;
       });
+      await _load();
+      if (!mounted) {
+        return;
+      }
 
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -209,6 +251,9 @@ class _DistressSignalScreenState extends State<DistressSignalScreen> {
 
       setState(() {
         _alerts = <Map<String, dynamic>>[];
+        _page = 1;
+        _lastPage = 1;
+        _total = 0;
         _deleting = false;
       });
 
@@ -264,6 +309,7 @@ class _DistressSignalScreenState extends State<DistressSignalScreen> {
         builder: (_) => DistressSignalDetailScreen(
           authService: widget.authService,
           alertId: id,
+          residentView: _resident,
         ),
       ),
     );
@@ -303,71 +349,82 @@ class _DistressSignalScreenState extends State<DistressSignalScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
         children: <Widget>[
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surface,
-              border: Border.all(color: theme.dividerColor),
-              borderRadius: BorderRadius.circular(16),
+          Row(children: [
+            Expanded(child: Text('Distress Signal', style: theme.textTheme.headlineSmall)),
+            if (_deru) IconButton(
+              tooltip: 'Manage emergency types',
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                builder: (_) => EmergencyTypeDirectoryScreen(service: _service))),
             ),
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      const Text(
-                        'DISTRESS SIGNAL',
-                        style: TextStyle(
-                          color: Color(0xFFB91C1C),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1.1,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      const Text(
-                        'Mobile Emergency Response',
-                        style: TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        'Review emergency details, callback number, device location, and response status.',
-                        style: TextStyle(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontSize: 13,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFEF2F2),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    '${_alerts.length}',
-                    style: const TextStyle(
-                      color: Color(0xFFB91C1C),
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ),
-              ],
+          ]),
+          const SizedBox(height: 12),
+          Align(alignment: Alignment.centerRight, child: FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB91C1C), foregroundColor: Colors.white),
+            icon: const Icon(Icons.sos_rounded), label: const Text('Report Distress Signal'),
+            onPressed: _deleting ? null : () async {
+              await GlobalSosOverlay.open(context);
+              if (mounted) await _load();
+            },
+          )),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            initialValue: _searchField,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Search field'),
+            items: const [
+              DropdownMenuItem(value: 'all', child: Text('All fields')),
+              DropdownMenuItem(value: 'name', child: Text('Name')),
+              DropdownMenuItem(value: 'emergency', child: Text('Emergency')),
+              DropdownMenuItem(value: 'number', child: Text('Mobile Number')),
+              DropdownMenuItem(value: 'status', child: Text('Status')),
+              DropdownMenuItem(value: 'triggered', child: Text('Triggered')),
+            ],
+            onChanged: _loading || _deleting ? null : (value) {
+              if (value == null) return;
+              setState(() => _searchField = value);
+              _search();
+            },
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _searchController,
+            maxLength: 255,
+            enabled: !_deleting,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => _search(),
+            decoration: InputDecoration(
+              labelText: 'Search distress signals',
+              counterText: '',
+              suffixIcon: IconButton(
+                tooltip: 'Search',
+                onPressed: _deleting ? null : _search,
+                icon: const Icon(Icons.search),
+              ),
             ),
           ),
-          const SizedBox(height: 16),
-          if (_alerts.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 10),
+          DropdownButton<String>(
+            value: _status,
+            isExpanded: true,
+            items: const <DropdownMenuItem<String>>[
+              DropdownMenuItem(value: '', child: Text('All statuses')),
+              DropdownMenuItem(value: 'active', child: Text('Active')),
+              DropdownMenuItem(value: 'acknowledged', child: Text('Acknowledged')),
+              DropdownMenuItem(value: 'resolved', child: Text('Resolved')),
+            ],
+            onChanged: _loading || _deleting ? null : (value) {
+              if (value == null) {
+                return;
+              }
+              _status = value;
+              _query = _searchController.text.trim();
+              _page = 1;
+              _load();
+            },
+          ),
+          const SizedBox(height: 12),
+          if (!_resident && _alerts.isNotEmpty && _query.isEmpty && _status.isEmpty) ...<Widget>[
             Align(
               alignment: Alignment.centerRight,
               child: OutlinedButton.icon(
@@ -394,7 +451,7 @@ class _DistressSignalScreenState extends State<DistressSignalScreen> {
                   Icon(Icons.notifications_none_rounded, size: 38),
                   SizedBox(height: 10),
                   Text(
-                    'No distress signals have been received yet.',
+                    'No matching distress signals.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontWeight: FontWeight.w800),
                   ),
@@ -408,10 +465,37 @@ class _DistressSignalScreenState extends State<DistressSignalScreen> {
                 child: _DistressSignalCard(
                   alert: alert,
                   deleting: _deleting,
-                  onTap: () => _open(alert),
-                  onDelete: () => _deleteAlert(alert),
+                  onTap: () {
+                    if (!_deleting) {
+                      _open(alert);
+                    }
+                  },
+                  onDelete: _resident ? null : () => _deleteAlert(alert),
                 ),
               ),
+            ),
+          if (_lastPage > 1)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                IconButton(
+                  tooltip: 'Previous page',
+                  onPressed: _page <= 1 || _deleting ? null : () {
+                    _page--;
+                    _load();
+                  },
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Flexible(child: Text('$_page / $_lastPage · $_total records')),
+                IconButton(
+                  tooltip: 'Next page',
+                  onPressed: _page >= _lastPage || _deleting ? null : () {
+                    _page++;
+                    _load();
+                  },
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
             ),
         ],
       ),
@@ -430,7 +514,7 @@ class _DistressSignalCard extends StatelessWidget {
   final Map<String, dynamic> alert;
   final bool deleting;
   final VoidCallback onTap;
-  final VoidCallback onDelete;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -462,7 +546,7 @@ class _DistressSignalCard extends StatelessWidget {
                 children: <Widget>[
                   Expanded(
                     child: Text(
-                      _text(alert['alert_code'], 'SOS'),
+                      distressDisplayCode(alert),
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w900,
@@ -488,7 +572,7 @@ class _DistressSignalCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  IconButton(
+                  if (onDelete != null) IconButton(
                     onPressed: deleting ? null : onDelete,
                     tooltip: 'Delete distress signal',
                     visualDensity: VisualDensity.compact,
@@ -526,7 +610,7 @@ class _DistressSignalCard extends StatelessWidget {
                   ),
                   _Meta(
                     icon: Icons.schedule_rounded,
-                    text: _text(alert['triggered_at'], 'Unknown time'),
+                    text: distressReportedTime(alert),
                   ),
                 ],
               ),

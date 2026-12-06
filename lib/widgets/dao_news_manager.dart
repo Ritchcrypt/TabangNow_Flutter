@@ -111,7 +111,7 @@ class _DaoNewsManagerState extends State<DaoNewsManager> {
     return Card(
       margin: const EdgeInsets.only(top: 8),
       child: ExpansionTile(
-        title: const Text('Manage external news links (Admin only)',
+        title: const Text('News',
           style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
         onExpansionChanged: (value) {
           setState(() => _expanded = value);

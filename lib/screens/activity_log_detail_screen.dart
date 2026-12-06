@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../core/tabangnow_theme.dart';
+import '../core/activity_log_presentation.dart';
 import '../services/activity_log_service.dart';
 
 class ActivityLogDetailScreen extends StatefulWidget {
@@ -123,21 +124,20 @@ class _ActivityLogDetailScreenState extends State<ActivityLogDetailScreen> {
         ),
         const SizedBox(height: 6),
         Text(
-          _text(
-            _log['event_label'],
-            _pretty(_text(_log['event'], 'Activity Log')),
-          ),
+          activityEventLabel(_log),
           style: TextStyle(
             color: palette.textMain,
             fontSize: 25,
             fontWeight: FontWeight.w900,
           ),
         ),
-        const SizedBox(height: 8),
-        Text(
-          _text(_log['description'], 'No description.'),
-          style: TextStyle(color: palette.textMuted, height: 1.5),
-        ),
+        if (activityDisplayDescription(_log) case final String description) ...<Widget>[
+          const SizedBox(height: 8),
+          Text(
+            description,
+            style: TextStyle(color: palette.textMuted, height: 1.5),
+          ),
+        ],
         const SizedBox(height: 16),
 
         if (_text(ipContext['type'], '') == 'loopback') ...<Widget>[
@@ -258,12 +258,12 @@ class _ActivityLogDetailScreenState extends State<ActivityLogDetailScreen> {
         const SizedBox(height: 14),
 
         _Surface(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: ExpansionTile(
+            title: const _SectionTitle(title: 'Metadata'),
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  const Expanded(child: _SectionTitle(title: 'Metadata')),
+                  const Spacer(),
                   Text(
                     'Sensitive keys are redacted',
                     style: TextStyle(
@@ -536,6 +536,9 @@ String _text(Object? value, String fallback) {
 }
 
 String _pretty(String value) {
+  if (value == 'admin') {
+    return 'DERU';
+  }
   return value
       .replaceAll('.', ' ')
       .replaceAll('_', ' ')

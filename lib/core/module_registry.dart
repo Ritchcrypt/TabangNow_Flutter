@@ -30,24 +30,10 @@ class ModuleRegistry {
       mobileImplemented: true,
     ),
     AppModuleDefinition(
-      id: AppModuleId.tanodAlerts,
-      defaultLabel: 'Tanod Alerts',
-      icon: Icons.notifications_active_rounded,
-      websiteGlyph: '🔔',
-      mobileImplemented: true,
-    ),
-    AppModuleDefinition(
-      id: AppModuleId.tanodRoster,
-      defaultLabel: 'Tanod Roster',
+      id: AppModuleId.officialRoster,
+      defaultLabel: 'Official Roster',
       icon: Icons.groups_rounded,
       websiteGlyph: '👥',
-      mobileImplemented: true,
-    ),
-    AppModuleDefinition(
-      id: AppModuleId.tanodTasks,
-      defaultLabel: 'Tanod Tasks',
-      icon: Icons.assignment_rounded,
-      websiteGlyph: '📋',
       mobileImplemented: true,
     ),
     AppModuleDefinition(
@@ -114,9 +100,7 @@ class ModuleRegistry {
         .where(
           (definition) =>
               definition.showInNavigation &&
-              canAccess(role, definition.id) &&
-              !(role == AppRole.tanod &&
-                  definition.id == AppModuleId.distressSignal),
+              canAccess(role, definition.id),
         )
         .toList(growable: false);
   }
@@ -132,19 +116,10 @@ class ModuleRegistry {
         return capabilities.allows(AppCapability.viewIncidents);
 
       case AppModuleId.distressSignal:
-        return capabilities.allows(AppCapability.manageDistressSignal);
+        return role == AppRole.resident || capabilities.allows(AppCapability.manageDistressSignal);
 
-      case AppModuleId.tanodAlerts:
-        return capabilities.allows(AppCapability.viewTanodAlerts);
-
-      case AppModuleId.tanodRoster:
-        return capabilities.allows(AppCapability.viewTanodRoster);
-
-      case AppModuleId.tanodTasks:
-        return capabilities.allowsAny(const <AppCapability>{
-          AppCapability.manageTanodTasks,
-          AppCapability.respondToTanodTasks,
-        });
+      case AppModuleId.officialRoster:
+        return capabilities.allows(AppCapability.viewOfficialRoster);
 
       case AppModuleId.announcements:
         return capabilities.allows(AppCapability.viewAnnouncements);

@@ -1,11 +1,12 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
 import 'auth_service.dart';
 
-class TanodAlertService {
-  TanodAlertService({required this.authService, http.Client? client})
+class OfficialRosterService {
+  OfficialRosterService({required this.authService, http.Client? client})
     : _client = client ?? http.Client();
 
   static const String baseUrl = String.fromEnvironment(
@@ -16,60 +17,40 @@ class TanodAlertService {
   final AuthService authService;
   final http.Client _client;
 
-  Future<Map<String, dynamic>> listAlerts({
-    String type = 'all',
-    int page = 1,
-  }) async {
-    final uri = Uri.parse('$baseUrl/api/v1/tanod-alerts').replace(
-      queryParameters: <String, String>{'type': type, 'page': page.toString()},
+  Future<Map<String, dynamic>> roster({int page = 1}) async {
+    final uri = Uri.parse('$baseUrl/api/v1/official-roster').replace(
+      queryParameters: {'page': page.toString()},
     );
-
     return _request(() async => _client.get(uri, headers: await _headers()));
   }
 
-  Future<Map<String, dynamic>> markRead(int alertId) async {
-    return _request(
-      () async => _client.patch(
-        Uri.parse('$baseUrl/api/v1/tanod-alerts/$alertId/read'),
-        headers: await _headers(),
-      ),
-    );
+  Future<Map<String, dynamic>> setDuty({required bool onDuty, int? barangayId}) {
+    return _request(() async => _client.patch(
+      Uri.parse('$baseUrl/api/v1/official-roster/duty'),
+      headers: await _jsonHeaders(),
+      body: jsonEncode({'on_duty': onDuty, 'barangay_id': barangayId}),
+    ));
   }
 
-  Future<Map<String, dynamic>> acknowledge(int alertId) async {
-    return _request(
-      () async => _client.patch(
-        Uri.parse('$baseUrl/api/v1/tanod-alerts/$alertId/acknowledge'),
+  Future<Uint8List?> photo(int id) async {
+    try {
+      final response = await _client.get(
+        Uri.parse('$baseUrl/api/v1/official-roster/$id/photo'),
         headers: await _headers(),
-      ),
-    );
+      ).timeout(const Duration(seconds: 15));
+      return response.statusCode == 200 ? response.bodyBytes : null;
+    } catch (_) {
+      return null;
+    }
   }
 
-  Future<Map<String, dynamic>> deleteAlert(int alertId) async {
-    return _request(
-      () async => _client.delete(
-        Uri.parse('$baseUrl/api/v1/tanod-alerts/$alertId'),
-        headers: await _headers(),
-      ),
-    );
-  }
+  void close() => _client.close();
 
-  Future<Map<String, dynamic>> markAllRead() async {
-    return _request(
-      () async => _client.patch(
-        Uri.parse('$baseUrl/api/v1/tanod-alerts/mark-all-read'),
-        headers: await _headers(),
-      ),
-    );
-  }
-
-  Future<Map<String, dynamic>> clearAll() async {
-    return _request(
-      () async => _client.delete(
-        Uri.parse('$baseUrl/api/v1/tanod-alerts/clear'),
-        headers: await _headers(),
-      ),
-    );
+  Future<Map<String, String>> _jsonHeaders() async {
+    return <String, String>{
+      ...await _headers(),
+      'Content-Type': 'application/json',
+    };
   }
 
   Future<Map<String, String>> _headers() async {
@@ -91,15 +72,17 @@ class TanodAlertService {
   Future<Map<String, dynamic>> _request(
     Future<http.Response> Function() request,
   ) async {
-    final response = await request();
+    final response = await request().timeout(const Duration(seconds: 20));
     final data = _decode(response.body);
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return data;
     }
 
-    if (response.statusCode == 401) {
-      await authService.clearToken();
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      if (response.statusCode == 401) {
+        await authService.clearToken();
+      }
     }
 
     throw AuthException(_message(data), statusCode: response.statusCode);
@@ -133,6 +116,7 @@ class TanodAlertService {
         }
 
         final text = value?.toString().trim() ?? '';
+
         if (text.isNotEmpty) {
           return text;
         }

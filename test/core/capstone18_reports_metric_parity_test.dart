@@ -3,19 +3,18 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('Capstone 18 Reports exposes six website metrics and custom dates', () {
+  test('December Reports exposes live categories and custom dates', () {
     final screen = File('lib/screens/reports_screen.dart').readAsStringSync();
 
     for (final metric in <String>[
-      "key: 'total'",
-      "key: 'active'",
-      "key: 'critical'",
-      "key: 'resolved'",
-      "key: 'distress'",
-      "key: 'tanod'",
+      "'all': 'All records'", "'incidents': 'Total Incidents'", "'active': 'Active Incidents'",
+      "'critical': 'Critical Incidents'", "'resolved': 'Resolved Incidents'",
+      "'distress': 'Distress Signals / SOS'", "'feedback': 'Resident Feedback'",
+      "'duty': 'Officials On Duty'",
     ]) {
       expect(screen, contains(metric));
     }
+    expect(screen, isNot(contains('Tanod On Duty')));
 
     expect(screen, contains("_period = 'week'"));
     expect(screen, contains("_period == 'custom'"));
@@ -30,6 +29,7 @@ void main() {
     expect(screen, isNot(contains('Case Report')));
     expect(screen, isNot(contains('Cases Filed')));
     expect(screen, contains('Record Preview'));
-    expect(screen, contains('Select Records PDF'));
+    expect(screen, contains("Text('Download')"));
+    expect(screen, isNot(contains("Text('Select Records PDF')")));
   });
 }

@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 
 import 'package:http/http.dart' as http;
 
@@ -26,6 +29,7 @@ class AnnouncementService {
 
   Future<Map<String, dynamic>> create({
     required String title,
+    required String presetKey,
     required String content,
     required String category,
     required String priority,
@@ -33,13 +37,25 @@ class AnnouncementService {
     required List<int> barangayIds,
     required bool calamityMode,
     required bool showInWeatherFeed,
+    PlatformFile? photo,
   }) async {
+    if (photo != null) {
+      return _multipart('/api/v1/announcements', <String, String>{
+        'title': title.trim(), 'announcement_preset_key': presetKey,
+        'content': content.trim(), 'category': category, 'priority': priority,
+        'audience': audience,
+        'activate_calamity_mode': calamityMode ? '1' : '0',
+        'show_in_weather_feed': showInWeatherFeed ? '1' : '0',
+        for (var i = 0; i < barangayIds.length; i++) 'barangay_ids[$i]': barangayIds[i].toString(),
+      }, photo);
+    }
     return _request(
       () async => _client.post(
         Uri.parse('$baseUrl/api/v1/announcements'),
         headers: await _jsonHeaders(),
         body: jsonEncode(<String, dynamic>{
           'title': title.trim(),
+          'announcement_preset_key': presetKey,
           'content': content.trim(),
           'category': category,
           'priority': priority,
@@ -87,6 +103,57 @@ class AnnouncementService {
         .toList(growable: false);
   }
 
+  Future<List<Map<String, dynamic>>> managePresets({
+    required String action,
+    String? key,
+    String? title,
+    String? content,
+  }) async {
+    final result = await _request(() async => _client.post(
+      Uri.parse('$baseUrl/api/v1/announcements/presets'),
+      headers: await _jsonHeaders(),
+      body: jsonEncode(<String, dynamic>{
+        'preset_action': action,
+        'preset_key': ?key,
+        'preset_title': ?title,
+        'preset_content': ?content,
+      }),
+    ));
+    final data = result['data'];
+    return data is List ? data.whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList() : <Map<String, dynamic>>[];
+  }
+
+  Future<Map<String, dynamic>> update(int id, {required String title, required String content, PlatformFile? photo}) async {
+    return _multipart('/api/v1/announcements/$id/edit', <String, String>{
+      'title': title.trim(), 'content': content.trim(),
+    }, photo);
+  }
+
+  Future<Map<String, dynamic>> _multipart(String path, Map<String, String> fields, PlatformFile? photo) async {
+    return _request(() async {
+      final request = http.MultipartRequest('POST', Uri.parse('$baseUrl$path'));
+      request.headers.addAll(await _headers());
+      request.fields.addAll(fields);
+      if (photo != null) {
+        final filePath = photo.path;
+        if (filePath == null || photo.size <= 0 || photo.size > 20 * 1024 * 1024) {
+          throw const AuthException('Choose a readable photo no larger than 20 MB.');
+        }
+        request.files.add(await http.MultipartFile.fromPath('photo', filePath, filename: photo.name));
+      }
+      return http.Response.fromStream(await _client.send(request));
+    });
+  }
+
+  Future<Uint8List> photo(int id) async {
+    final response = await _client.get(Uri.parse('$baseUrl/api/v1/announcements/$id/photo'), headers: await _headers());
+    if (response.statusCode == 401) await authService.clearToken();
+    if (response.statusCode != 200 || !const ['image/jpeg', 'image/png', 'image/webp'].contains(response.headers['content-type']?.split(';').first)) {
+      throw const AuthException('Announcement photo unavailable.');
+    }
+    return response.bodyBytes;
+  }
+
   Future<Map<String, dynamic>> toggle(int announcementId) async {
     return _request(
       () async => _client.patch(
@@ -125,6 +192,7 @@ class AnnouncementService {
     return <String, String>{
       'Accept': 'application/json',
       'Authorization': 'Bearer $token',
+      'X-TabangNow-Workflow': 'announcement-v1',
     };
   }
 

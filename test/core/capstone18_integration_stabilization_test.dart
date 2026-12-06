@@ -61,7 +61,8 @@ void main() {
         'Critical Incidents',
         'Resolved Incidents',
         'Distress Signals / SOS',
-        'Tanod On Duty',
+        'Officials On Duty',
+        'Resident Feedback',
       ]) {
         expect(
           reports.contains(label),

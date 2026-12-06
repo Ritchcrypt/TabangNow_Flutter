@@ -31,21 +31,22 @@ class NotificationCenterService {
 
   final AuthService authService;
   final http.Client _client;
+  static const _requestTimeout = Duration(seconds: 12);
 
   Future<Map<String, dynamic>> bell() async {
     final response = await _client.get(
-      Uri.parse('$baseUrl/api/v1/notifications'),
+      Uri.parse('$baseUrl/api/v1/notifications?history=1'),
       headers: await _headers(),
-    );
+    ).timeout(_requestTimeout);
 
     return _decodeAuthorized(response);
   }
 
   Future<Map<String, dynamic>> pulse() async {
     final response = await _client.get(
-      Uri.parse('$baseUrl/api/v1/notifications/pulse'),
+      Uri.parse('$baseUrl/api/v1/notifications/pulse?audio=1&independent_read=1'),
       headers: await _headers(),
-    );
+    ).timeout(_requestTimeout);
 
     return _decodeAuthorized(response);
   }
@@ -54,7 +55,7 @@ class NotificationCenterService {
     final response = await _client.post(
       Uri.parse('$baseUrl/api/v1/notifications/read-all'),
       headers: await _headers(),
-    );
+    ).timeout(_requestTimeout);
 
     return _decodeAuthorized(response);
   }
@@ -63,7 +64,7 @@ class NotificationCenterService {
     final response = await _client.delete(
       Uri.parse('$baseUrl/api/v1/notifications/$notificationId'),
       headers: await _headers(),
-    );
+    ).timeout(_requestTimeout);
 
     return _decodeAuthorized(response);
   }
@@ -72,7 +73,7 @@ class NotificationCenterService {
     final response = await _client.post(
       Uri.parse('$baseUrl/api/v1/notifications/$notificationId/open'),
       headers: await _headers(),
-    );
+    ).timeout(_requestTimeout);
 
     final data = await _decodeAuthorized(response);
     final rawData = data['data'];

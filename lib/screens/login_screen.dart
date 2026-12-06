@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/public_auth_background.dart';
 
 import '../services/auth_service.dart';
 import '../widgets/admin_mfa_code_prompt.dart';
@@ -143,7 +144,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
-      body: SafeArea(
+      body: PublicAuthBackground(child: SafeArea(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
@@ -377,7 +378,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 }

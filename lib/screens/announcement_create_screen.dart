@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+
+import '../widgets/announcement_photo.dart';
 
 import '../core/tabangnow_theme.dart';
 import '../services/announcement_service.dart';
@@ -11,6 +14,9 @@ class AnnouncementCreateScreen extends StatefulWidget {
     required this.priorities,
     required this.audiences,
     required this.barangays,
+    required this.presets,
+    required this.canManagePresets,
+    required this.canAttachPhoto,
   });
 
   final AnnouncementService service;
@@ -18,6 +24,9 @@ class AnnouncementCreateScreen extends StatefulWidget {
   final List<Map<String, dynamic>> priorities;
   final List<Map<String, dynamic>> audiences;
   final List<Map<String, dynamic>> barangays;
+  final List<Map<String, dynamic>> presets;
+  final bool canManagePresets;
+  final bool canAttachPhoto;
 
   @override
   State<AnnouncementCreateScreen> createState() =>
@@ -30,13 +39,15 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
   final _titleController = TextEditingController();
   final _contentController = TextEditingController();
 
-  String _category = 'general';
-  String _priority = 'normal';
+  String _presetKey = 'custom';
+  late List<Map<String, dynamic>> _presets;
+  bool _managing = false;
   String _audience = 'everyone';
 
   bool _calamityMode = false;
   bool _showInWeatherFeed = false;
   bool _saving = false;
+  PlatformFile? _photo;
   final Set<int> _selectedBarangayIds = <int>{};
   String? _barangayError;
 
@@ -44,9 +55,7 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
   void initState() {
     super.initState();
 
-    _category = _initial(widget.categories, 'general');
-
-    _priority = _initial(widget.priorities, 'normal');
+    _presets = List<Map<String, dynamic>>.of(widget.presets);
 
     _audience = _initial(widget.audiences, 'everyone');
   }
@@ -103,7 +112,7 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
   }
 
   Future<void> _save() async {
-    if (_saving || !_formKey.currentState!.validate()) {
+    if (_saving || _managing || !_formKey.currentState!.validate()) {
       return;
     }
 
@@ -123,12 +132,14 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
       final response = await widget.service.create(
         title: _titleController.text,
         content: _contentController.text,
-        category: _category,
-        priority: _priority,
-        audience: _audience,
+        presetKey: _presetKey,
+        category: 'general',
+        priority: 'normal',
+        audience: _calamityMode ? 'everyone' : _audience,
         barangayIds: _selectedBarangayIds.toList()..sort(),
         calamityMode: _calamityMode,
         showInWeatherFeed: _showInWeatherFeed,
+        photo: _photo,
       );
 
       if (!mounted) {
@@ -159,6 +170,64 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
     }
   }
 
+  void _selectPreset(String key) {
+    _presetKey = key;
+    if (key == 'custom') return;
+    final row = _presets.firstWhere((item) => item['value'] == key);
+    _titleController.text = row['title'].toString();
+    _contentController.text = row['content'].toString();
+  }
+
+  Future<void> _addPreset() async {
+    final title = TextEditingController();
+    final content = TextEditingController();
+    final result = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+      title: const Text('Add announcement template'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: title, maxLength: 255, decoration: const InputDecoration(labelText: 'Announcement name')),
+        TextField(controller: content, maxLength: 5000, maxLines: 4, decoration: const InputDecoration(labelText: 'Description')),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Save'))],
+    ));
+    final name = title.text.trim(); final description = content.text.trim();
+    title.dispose(); content.dispose();
+    if (!mounted || result != true) return;
+    await _changePreset(action: 'save', title: name, content: description);
+  }
+
+  Future<void> _removePreset() async {
+    final key = _presetKey;
+    final result = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+      title: const Text('Remove announcement template?'),
+      content: const Text('Previously published announcements will remain unchanged.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Remove'))],
+    ));
+    if (!mounted || result != true) return;
+    await _changePreset(action: 'remove', key: key);
+  }
+
+  Future<void> _changePreset({required String action, String? key, String? title, String? content}) async {
+    setState(() => _managing = true);
+    try {
+      final items = await widget.service.managePresets(action: action, key: key, title: title, content: content);
+      if (!mounted) return;
+      setState(() {
+        _presets = items;
+        if (!items.any((row) => row['value'] == _presetKey)) _presetKey = 'custom';
+        if (action == 'save') {
+          final matching = items.where((row) => row['title'].toString().toLowerCase() == title?.toLowerCase());
+          if (matching.isNotEmpty) _selectPreset(matching.first['value'].toString());
+        }
+      });
+    } catch (exception) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(exception.toString().replaceFirst('AuthException: ', ''))));
+    } finally {
+      if (mounted) setState(() => _managing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = TabangNowTheme.of(context);
@@ -173,33 +242,34 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
           children: <Widget>[
             _Surface(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text(
-                    'Post Announcement',
-                    style: TextStyle(
-                      color: palette.textMain,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w900,
-                    ),
+                  DropdownButtonFormField<String>(
+                    key: ValueKey(_presetKey),
+                    initialValue: _presetKey,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Select Announcement'),
+                    items: [
+                      const DropdownMenuItem(value: 'custom', child: Text('Write your own')),
+                      ..._presets.map((row) => DropdownMenuItem<String>(
+                        value: row['value'].toString(),
+                        child: Text(row['title'].toString(), overflow: TextOverflow.ellipsis),
+                      )),
+                    ],
+                    onChanged: _saving || _managing ? null : (key) {
+                      if (key == null) return;
+                      setState(() => _selectPreset(key));
+                    },
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Community announcement, advisory, or emergency notice.',
-                    style: TextStyle(color: palette.textMuted),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            _Surface(
-              child: Column(
-                children: <Widget>[
-                  TextFormField(
+                  if (widget.canManagePresets)
+                    Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                      IconButton(tooltip: 'Add announcement template', onPressed: _saving || _managing ? null : _addPreset, icon: const Icon(Icons.add)),
+                      IconButton(tooltip: 'Remove selected template', onPressed: _saving || _managing || _presetKey == 'custom' ? null : _removePreset, icon: const Icon(Icons.remove_circle_outline)),
+                    ]),
+                  if (_presetKey == 'custom') TextFormField(
                     controller: _titleController,
                     maxLength: 255,
                     decoration: const InputDecoration(
-                      labelText: 'Title *',
+                      labelText: 'Announcement name',
                       hintText: 'Announcement title',
                     ),
                     validator: (value) {
@@ -217,8 +287,7 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
                     maxLines: 10,
                     maxLength: 5000,
                     decoration: const InputDecoration(
-                      labelText: 'Content *',
-                      hintText: 'Full announcement text...',
+                      labelText: 'Content',
                       alignLabelWithHint: true,
                     ),
                     validator: (value) {
@@ -230,34 +299,14 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
                     },
                   ),
                   const SizedBox(height: 12),
-                  _Dropdown(
-                    label: 'Category',
-                    value: _category,
-                    options: widget.categories,
-                    enabled: !_saving && !_calamityMode,
-                    onChanged: (value) {
-                      setState(() {
-                        _category = value;
-                      });
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  _Dropdown(
-                    label: 'Priority',
-                    value: _priority,
-                    options: widget.priorities,
-                    enabled: !_saving && !_calamityMode,
-                    onChanged: (value) {
-                      setState(() {
-                        _priority = value;
-                      });
-                    },
-                  ),
-                  const SizedBox(height: 14),
+                  if (widget.canAttachPhoto) ...[
+                    AnnouncementPhotoPicker(photo: _photo, enabled: !_saving, onChanged: (file) => setState(() => _photo = file)),
+                    const SizedBox(height: 12),
+                  ],
                   _Dropdown(
                     label: 'Audience',
-                    value: _audience,
-                    options: widget.audiences,
+                    value: _calamityMode ? 'everyone' : _audience,
+                    options: widget.audiences.where((item) => item['value'] != 'tanod').toList(),
                     enabled: !_saving && !_calamityMode,
                     onChanged: (value) {
                       setState(() {
@@ -291,8 +340,6 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
                   _SettingCard(
                     danger: true,
                     title: '🚨 Activate Calamity Mode',
-                    description:
-                        'Sends an emergency-priority alert only to matching users in the selected barangays and automatically shows this announcement in the Weather & Disaster Feed.',
                     value: _calamityMode,
                     onChanged: _saving
                         ? null
@@ -300,23 +347,15 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
                             setState(() {
                               _calamityMode = value;
 
-                              if (value) {
-                                _category = 'calamity';
-                                _priority = 'emergency';
-                                _audience = 'everyone';
-                                _showInWeatherFeed = true;
-                              }
                             });
                           },
                   ),
                   const SizedBox(height: 12),
                   _SettingCard(
                     danger: false,
-                    title: 'Show in Weather & Disaster Feed',
-                    description:
-                        'Use this for PAGASA, MDRRMO, flood, typhoon, evacuation, weather, emergency, or disaster advisories. Normal announcements should stay unchecked.',
+                    title: '🌦️ Show in Weather & Disaster Feed',
                     value: _showInWeatherFeed,
-                    onChanged: _saving || _calamityMode
+                    onChanged: _saving
                         ? null
                         : (value) {
                             setState(() {
@@ -338,7 +377,7 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: FilledButton(
-                          onPressed: _saving ? null : _save,
+                          onPressed: _saving || _managing ? null : _save,
                           child: _saving
                               ? const SizedBox(
                                   width: 18,
@@ -410,6 +449,7 @@ class _Dropdown extends StatelessWidget {
         : (values.isNotEmpty ? values.first : null);
 
     return DropdownButtonFormField<String>(
+      key: ValueKey(effective),
       initialValue: effective,
       decoration: InputDecoration(labelText: label),
       items: options
@@ -480,7 +520,7 @@ class _TargetBarangaysCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      'Target Barangays *',
+                      'Target Barangays',
                       style: TextStyle(
                         color: palette.textMain,
                         fontWeight: FontWeight.w900,
@@ -488,7 +528,7 @@ class _TargetBarangaysCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Only users assigned to the selected barangays and matching the chosen audience will receive and see this announcement.',
+                      'Choose the barangays to receive this announcement',
                       style: TextStyle(
                         color: palette.textMuted,
                         fontSize: 12,
@@ -571,14 +611,12 @@ class _SettingCard extends StatelessWidget {
   const _SettingCard({
     required this.danger,
     required this.title,
-    required this.description,
     required this.value,
     required this.onChanged,
   });
 
   final bool danger;
   final String title;
-  final String description;
   final bool value;
   final ValueChanged<bool>? onChanged;
 
@@ -610,11 +648,6 @@ class _SettingCard extends StatelessWidget {
                 Text(
                   title,
                   style: TextStyle(color: accent, fontWeight: FontWeight.w900),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  description,
-                  style: TextStyle(color: accent, fontSize: 12, height: 1.4),
                 ),
               ],
             ),

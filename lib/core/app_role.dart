@@ -19,14 +19,19 @@ extension AppRoleX on AppRole {
     }
   }
 
+  bool get isSupported =>
+      this == AppRole.admin ||
+      this == AppRole.official ||
+      this == AppRole.resident;
+
   String get label {
     switch (this) {
       case AppRole.admin:
-        return 'Admin';
+        return 'DERU';
       case AppRole.official:
         return 'Official';
       case AppRole.tanod:
-        return 'Tanod';
+        return 'Retired account';
       case AppRole.resident:
         return 'Resident';
       case AppRole.unknown:

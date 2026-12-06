@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../core/mobile_audio_pulse.dart';
 import '../services/auth_service.dart';
 import '../services/notification_center_service.dart';
 import '../services/native_push_service.dart';
+import '../services/background_notification_alert_service.dart';
 
 typedef GlobalNotificationOpenCallback =
     Future<void> Function(NotificationOpenTarget target);
@@ -24,7 +26,7 @@ class GlobalNotificationBell extends StatefulWidget {
 }
 
 class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
-  static const Duration _pollInterval = Duration(seconds: 15);
+  static const Duration _pollInterval = Duration(seconds: 3);
 
   late final NotificationCenterService _service;
 
@@ -33,9 +35,13 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
   bool _loading = true;
   bool _requestRunning = false;
   bool _pulseInitialized = false;
+  final MobileAudioPulse _audioPulse = MobileAudioPulse();
+  bool _bellOpen = false;
   int _latestId = 0;
   int _latestEmergencyId = 0;
   int _unreadCount = 0;
+  int _bellRequestRevision = 0;
+  int _idlePolls = 0;
   List<Map<String, dynamic>> _notifications = <Map<String, dynamic>>[];
 
   @override
@@ -46,8 +52,9 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
 
     _pushSubscription = NativePushBridge.events.listen(_handleNativePushEvent);
 
+    _requestRunning = true;
     unawaited(
-      _initialLoad().then((_) async {
+      _initialLoad().whenComplete(() { _requestRunning = false; }).then((_) async {
         if (!mounted) {
           return;
         }
@@ -124,8 +131,7 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
   }
 
   Future<void> _initialLoad() async {
-    await _loadBell();
-
+    // Establish the audio cursor before fetching potentially slower history.
     try {
       final response = await _service.pulse();
       final raw = response['data'];
@@ -133,14 +139,21 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
           ? Map<String, dynamic>.from(raw)
           : <String, dynamic>{};
 
+      final initialAudio = _audioPulse.consume(data);
+      for (final event in initialAudio) {
+        if (mounted && !_bellOpen) {
+          unawaited(_playPulseAudio(event));
+        }
+      }
       _latestId = _asInt(data['latest_notification_id']);
       _latestEmergencyId = _asInt(data['latest_emergency_notification_id']);
       _pulseInitialized = true;
-
-      if (_notifications.isNotEmpty) {
-        await _surfaceInitialUnread();
-      }
     } catch (_) {}
+    if (!mounted) return;
+    await _loadBell();
+    if (_unreadCount > 0) {
+      await _surfaceInitialUnread();
+    }
   }
 
   Future<void> _surfaceInitialUnread() async {
@@ -148,7 +161,9 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
       return;
     }
 
-    final latest = _notifications.first;
+    final unread = _notifications.where((item) => item['is_read'] != true);
+    if (unread.isEmpty) return;
+    final latest = unread.first;
     final type = latest['type']?.toString().trim().toLowerCase() ?? '';
 
     if (type == 'mobile_emergency') {
@@ -165,7 +180,9 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
   }
 
   Future<void> _poll() async {
-    if (_requestRunning) {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (_requestRunning || !mounted ||
+        (lifecycle != null && lifecycle != AppLifecycleState.resumed)) {
       return;
     }
 
@@ -177,6 +194,20 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
       final data = raw is Map
           ? Map<String, dynamic>.from(raw)
           : <String, dynamic>{};
+
+      final audio = _audioPulse.consume(data);
+      if (audio.isNotEmpty) {
+        debugPrint('[TabangNow Audio] Poll received ${audio.length} eligible events; bellOpen=$_bellOpen');
+      } else if (data['mobile_audio_events'] is! List) {
+        debugPrint('[TabangNow Audio] Server does not expose mobile audio events');
+      }
+      final lifecycleNow = WidgetsBinding.instance.lifecycleState;
+      if (mounted && !_bellOpen &&
+          (lifecycleNow == null || lifecycleNow == AppLifecycleState.resumed)) {
+        for (final event in audio) {
+          unawaited(_playPulseAudio(event));
+        }
+      }
 
       final latest = _asInt(data['latest_notification_id']);
       final latestEmergency = _asInt(data['latest_emergency_notification_id']);
@@ -210,16 +241,36 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
 
       if (hasNewNotification) {
         _latestId = latest;
-
+        _idlePolls = 0;
         await _loadBell();
 
         if (mounted) {
           _showNotificationBanner(data['notification']);
         }
+        return;
       }
-    } catch (_) {
+      // Read/delete actions on the website can change the bell without a new ID.
+      if (++_idlePolls >= 2) {
+        _idlePolls = 0;
+        await _loadBell();
+      }
+    } catch (error) {
+      debugPrint('[TabangNow Pulse] ${error.runtimeType}');
     } finally {
       _requestRunning = false;
+    }
+  }
+
+  Future<void> _playPulseAudio(Map<String, dynamic> event) async {
+    if (!mounted || _bellOpen) return;
+    try {
+      // The same persistent event arbiter also handles Firebase deliveries.
+      await TabangNowNotificationAlert.showFromData(event);
+    } catch (error) {
+      if (mounted && !_bellOpen) {
+        _audioPulse.retryFailed(event);
+      }
+      debugPrint('[TabangNow Pulse audio] ${error.runtimeType}');
     }
   }
 
@@ -323,6 +374,7 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
   }
 
   Future<void> _loadBell() async {
+    final revision = ++_bellRequestRevision;
     try {
       final response = await _service.bell();
       final raw = response['data'];
@@ -338,7 +390,7 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
                 .toList(growable: false)
           : <Map<String, dynamic>>[];
 
-      if (!mounted) {
+      if (!mounted || revision != _bellRequestRevision) {
         return;
       }
 
@@ -348,7 +400,7 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) {
+      if (!mounted || revision != _bellRequestRevision) {
         return;
       }
 
@@ -374,6 +426,7 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
     }
 
     try {
+      await TabangNowNotificationAlert.stopPersistentAlert();
       final target = await _service.open(id);
 
       await _loadBell();
@@ -410,6 +463,7 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
     }
 
     try {
+      await TabangNowNotificationAlert.stopPersistentAlert();
       await _service.markAllRead();
       await _loadBell();
 
@@ -489,6 +543,10 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
   }
 
   Future<void> _showNotifications() async {
+    if (_bellOpen) return;
+    _bellOpen = true;
+    try {
+    await TabangNowNotificationAlert.stopPersistentAlert();
     await _loadBell();
 
     if (!mounted) {
@@ -518,6 +576,9 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
         );
       },
     );
+    } finally {
+      _bellOpen = false;
+    }
   }
 
   @override
@@ -634,7 +695,7 @@ class _NotificationSheet extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         Text(
-                          'Unread Notifications',
+                          'Notifications',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
@@ -730,6 +791,10 @@ class _NotificationSheet extends StatelessWidget {
                                           ),
                                         ),
                                       ),
+                                      if (item['is_read'] == true)
+                                        Text('Read', style: theme.textTheme.labelSmall)
+                                      else
+                                        Text('Unread', style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.primary)),
                                       const SizedBox(height: 8),
                                       Text(
                                         item['message']?.toString() ??
@@ -853,7 +918,7 @@ class _EmptyNotifications extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             const Text(
-              'No unread notifications.',
+              'No notifications.',
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 4),

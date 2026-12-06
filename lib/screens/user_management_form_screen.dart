@@ -36,14 +36,17 @@ class _UserManagementFormScreenState extends State<UserManagementFormScreen> {
 
   final _passwordController = TextEditingController();
 
-  String _role = 'resident';
+  String? _role = 'resident';
   int? _barangayId;
   PlatformFile? _profilePhoto;
   bool _saving = false;
   bool _showPassword = false;
 
-  List<Map<String, dynamic>> get _roleOptions =>
-      _mapList(widget.options['roles']);
+  static const _roleOptions = <Map<String, String>>[
+    {'value': 'admin', 'label': 'DERU'},
+    {'value': 'official', 'label': 'Official'},
+    {'value': 'resident', 'label': 'Resident'},
+  ];
 
   List<Map<String, dynamic>> get _barangayOptions =>
       _mapList(widget.options['barangays']);
@@ -66,7 +69,11 @@ class _UserManagementFormScreenState extends State<UserManagementFormScreen> {
       text: _text(user['address'], ''),
     );
 
-    _role = _text(user['role'], 'resident');
+    final currentRole = _text(user['role'], 'resident');
+    final normalizedRole = currentRole == 'dao' ? 'official' : currentRole;
+    _role = _roleOptions.any((option) => option['value'] == normalizedRole)
+        ? normalizedRole
+        : null;
 
     _barangayId = _nullableInt(user['barangay_id']);
   }
@@ -116,6 +123,12 @@ class _UserManagementFormScreenState extends State<UserManagementFormScreen> {
       return;
     }
 
+    final role = _role;
+    if (role == null) {
+      _show('Select a supported account role before saving.');
+      return;
+    }
+
     if (!widget.isEdit) {
       final passwordError = _passwordValidation(_passwordController.text);
 
@@ -138,7 +151,7 @@ class _UserManagementFormScreenState extends State<UserManagementFormScreen> {
               contactNumber: _nullable(_contactController.text),
               barangayId: _barangayId,
               address: _nullable(_addressController.text),
-              role: _role,
+              role: role,
               profilePhotoPath: _profilePhoto?.path,
             )
           : await widget.service.create(
@@ -147,7 +160,7 @@ class _UserManagementFormScreenState extends State<UserManagementFormScreen> {
               contactNumber: _nullable(_contactController.text),
               barangayId: _barangayId,
               address: _nullable(_addressController.text),
-              role: _role,
+              role: role,
               password: _passwordController.text,
               profilePhotoPath: _profilePhoto?.path,
             );
@@ -209,7 +222,7 @@ class _UserManagementFormScreenState extends State<UserManagementFormScreen> {
                   Text(
                     widget.isEdit
                         ? 'Update account information and access level.'
-                        : 'Create an account for admin, official, tanod, or resident users.',
+                        : 'Create an account for DERU, official, or resident users.',
                     style: TextStyle(color: palette.textMuted),
                   ),
                 ],
@@ -376,34 +389,11 @@ class _UserManagementFormScreenState extends State<UserManagementFormScreen> {
                   DropdownButtonFormField<String>(
                     initialValue: _role,
                     decoration: const InputDecoration(labelText: 'Role *'),
-                    items:
-                        (_roleOptions.isEmpty
-                                ? const <Map<String, dynamic>>[
-                                    <String, dynamic>{
-                                      'value': 'admin',
-                                      'label': 'Admin',
-                                    },
-                                    <String, dynamic>{
-                                      'value': 'official',
-                                      'label': 'Official',
-                                    },
-                                    <String, dynamic>{
-                                      'value': 'tanod',
-                                      'label': 'Tanod',
-                                    },
-                                    <String, dynamic>{
-                                      'value': 'resident',
-                                      'label': 'Resident',
-                                    },
-                                  ]
-                                : _roleOptions)
-                            .map(
-                              (option) => DropdownMenuItem<String>(
-                                value: _text(option['value'], 'resident'),
-                                child: Text(_text(option['label'], 'Resident')),
-                              ),
-                            )
-                            .toList(growable: false),
+                    items: _roleOptions.map((option) => DropdownMenuItem<String>(
+                      value: option['value'],
+                      child: Text(option['label']!),
+                    )).toList(growable: false),
+                    validator: (value) => value == null ? 'Select an account role.' : null,
                     onChanged: _saving
                         ? null
                         : (value) {
@@ -418,26 +408,6 @@ class _UserManagementFormScreenState extends State<UserManagementFormScreen> {
                   ),
                   const SizedBox(height: 14),
                   _ReadOnlyStatusCard(active: widget.isEdit ? active : true),
-                  if (_role == 'tanod') ...<Widget>[
-                    const SizedBox(height: 12),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(13),
-                      decoration: BoxDecoration(
-                        color: palette.accentSoft,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        'Tanod account synchronization: a linked Employee record and Tanod Roster placeholder are created/updated automatically. Duty, shift, purok, and other operational details remain managed in Tanod Roster.',
-                        style: TextStyle(
-                          color: palette.accentText,
-                          fontSize: 11,
-                          height: 1.45,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
                   if (!widget.isEdit) ...<Widget>[
                     const SizedBox(height: 14),
                     TextFormField(
@@ -480,7 +450,7 @@ class _UserManagementFormScreenState extends State<UserManagementFormScreen> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      'Staff accounts such as admin, official, and tanod are created by admin only. Public sign-up remains resident-only.',
+                      'Staff accounts are created by DERU only. Public sign-up remains resident-only.',
                       style: TextStyle(
                         color: palette.textSoft,
                         fontSize: 11,

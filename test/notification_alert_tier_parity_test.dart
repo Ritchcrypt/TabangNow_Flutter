@@ -16,6 +16,8 @@ void main() {
         'announcement',
         'calamity',
         'mobile_emergency',
+        'mobile_emergency_acknowledged',
+        'mobile_emergency_resolved',
         'emergency',
         'incident',
         'incident_reported',
@@ -43,17 +45,14 @@ void main() {
       }
     });
 
-    test('routine messages and distress acknowledgements stay non-Red', () {
+    test('routine messages stay non-Red', () {
       for (final type in <String>[
         'user_registration',
         'resident_complaint',
         'community_problem',
         'account_deactivated',
-        'mobile_emergency_acknowledged',
         'status_update',
         'resolved',
-        'mobile_emergency_received',
-        'mobile_emergency_resolved',
         'resident_complaint_update',
         'account_activated',
         'unknown_future_notification',
@@ -64,6 +63,24 @@ void main() {
         expect(tier(type, 'low'), TabangNowAlertTier.low);
         expect(tier(type, null), TabangNowAlertTier.low);
       }
+    });
+
+    test('self receipts and explicitly suppressed Code Red are silent', () {
+      expect(tier('mobile_emergency_received', 'low'), TabangNowAlertTier.silent);
+      expect(tier('mobile_emergency_received', 'critical'), TabangNowAlertTier.silent);
+      for (final type in ['mobile_emergency', 'incident_message', 'announcement']) {
+        expect(TabangNowNotificationAlert.tierFromDataForTest({
+          'type': type, 'alert_tier': 'silent', 'audio_suppressed': '1',
+        }), TabangNowAlertTier.silent);
+        expect(TabangNowNotificationAlert.tierFromDataForTest({
+          'type': type, 'alert_tier': 'critical', 'audio_suppressed': '0',
+        }), TabangNowAlertTier.critical);
+      }
+    });
+
+    test('chat stays low and explicit silent wins over Code Red', () {
+      expect(tier('staff_chat', 'low'), TabangNowAlertTier.low);
+      expect(tier('incident_message', 'silent'), TabangNowAlertTier.silent);
     });
 
     test('retired Case Management and internal types remain silent', () {

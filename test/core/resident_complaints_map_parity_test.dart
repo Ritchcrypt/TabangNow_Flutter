@@ -135,7 +135,7 @@ void main() {
   });
 
   test(
-    'Barangay Map includes pins, heatmap, legend and Incident deep-link',
+    'Barangay Map includes pins, legend and Incident deep-link without heatmap',
     () {
       final service = File(
         'lib/services/barangay_map_service.dart',
@@ -146,19 +146,19 @@ void main() {
       ).readAsStringSync();
 
       expect(service, contains('/api/v1/barangay-map'));
+      expect(screen, isNot(contains('_heatMarkers')));
+      expect(screen, isNot(contains('Heatmap')));
+      expect(screen, contains('MarkerLayer(markers: _pinMarkers())'));
 
       for (final marker in <String>[
         'Barangay Map',
-        'Incident location pins and heatmap based on reported incidents.',
+        'Incident location pins based on reported incidents.',
         'MAPPED INCIDENTS',
         'Incident Map View',
-        'Pins',
-        'Heatmap',
         'MAP LEGEND',
         'OpenStreetMap contributors',
         'View Incident',
         'IncidentDetailScreen(',
-        'heat_intensity',
         'pin_color',
       ]) {
         expect(screen, contains(marker));

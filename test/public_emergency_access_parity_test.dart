@@ -42,7 +42,7 @@ void main() {
 
       final name = overlay.indexOf("labelText: 'Name'");
       final mobile = overlay.indexOf("labelText: 'Mobile Number'");
-      final emergency = overlay.indexOf("labelText: 'What is the emergency?'");
+      final emergency = overlay.indexOf("labelText: 'Additional details (optional)'");
       final location = overlay.indexOf('_LocationStatusCard(');
 
       expect(name, greaterThanOrEqualTo(0));
@@ -62,7 +62,6 @@ void main() {
     ).readAsStringSync();
 
     for (final marker in <String>[
-      'Color(0xFF7C2D12)',
       'Color(0xFF065F46)',
       'Color(0xFF047857)',
       'Color(0xFF991B1B)',

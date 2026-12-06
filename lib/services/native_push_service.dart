@@ -144,6 +144,7 @@ class NativePushService with WidgetsBindingObserver {
   bool _observerAttached = false;
   bool _listenersAttached = false;
   bool _backgroundHandlerRegistered = false;
+  bool _localPermissionRequested = false;
   // Fresh-install token provisioning can be temporarily unavailable.
   // Never create overlapping registrations or retry after sign-out.
   Timer? _registrationRetryTimer;
@@ -169,13 +170,20 @@ class NativePushService with WidgetsBindingObserver {
       final launchData = await TabangNowNotificationAlert.initializeMain(
         onOpened: NativePushBridge.openedData,
       );
-      await TabangNowNotificationAlert.stopPersistentAlert();
-
+      // A cold start alone is not acknowledgement of an active alarm.
       if (launchData != null) {
+        await TabangNowNotificationAlert.stopPersistentAlert();
         NativePushBridge.openedData(launchData);
       }
     } catch (_) {
       // Preserve the existing Firebase/token path even if local-alert setup fails.
+    }
+
+    // Local polling must be able to present notifications even without FCM.
+    if (!_localPermissionRequested) {
+      _localPermissionRequested = true;
+      final allowed = await TabangNowNotificationAlert.requestNotificationPermission();
+      debugPrint('[TabangNow Audio] Android permission: $allowed');
     }
 
     try {
@@ -242,6 +250,7 @@ class NativePushService with WidgetsBindingObserver {
 
       final initialMessage = await messaging.getInitialMessage();
       if (initialMessage != null) {
+        await TabangNowNotificationAlert.stopPersistentAlert();
         NativePushBridge.opened(initialMessage);
       }
 
@@ -434,8 +443,7 @@ class NativePushService with WidgetsBindingObserver {
       return;
     }
 
-    unawaited(TabangNowNotificationAlert.stopPersistentAlert());
-
+    // Resuming refreshes registration; only explicit acknowledgement stops an alarm.
     final authService = _authenticatedAuthService;
 
     if (authService != null) {

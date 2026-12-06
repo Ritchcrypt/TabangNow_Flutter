@@ -17,16 +17,8 @@ void main() {
         '📄',
       );
       expect(
-        moduleFor(AppRole.admin, AppModuleId.tanodAlerts).websiteGlyph,
-        '🔔',
-      );
-      expect(
-        moduleFor(AppRole.admin, AppModuleId.tanodRoster).websiteGlyph,
+        moduleFor(AppRole.official, AppModuleId.officialRoster).websiteGlyph,
         '👥',
-      );
-      expect(
-        moduleFor(AppRole.admin, AppModuleId.tanodTasks).websiteGlyph,
-        '📋',
       );
       expect(
         moduleFor(AppRole.admin, AppModuleId.announcements).websiteGlyph,

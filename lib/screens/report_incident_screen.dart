@@ -32,10 +32,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
   static const String _osmUserAgentPackage = 'com.example.tabangnow_flutter';
 
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
-  final TextEditingController _titleController = TextEditingController();
   final TextEditingController _descriptionController = TextEditingController();
-  final TextEditingController _locationController = TextEditingController();
-  final TextEditingController _mapSearchController = TextEditingController();
   final TextEditingController _barangayNameController = TextEditingController();
   final MapController _mapController = MapController();
 
@@ -46,7 +43,9 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
   bool _addingBarangay = false;
   String? _barangayAddError;
   String? _error;
-  String _mapStatus = 'Search results will automatically move the map pin.';
+  String _mapStatus = '';
+  String _descriptionChoice = '__custom';
+  Map<String, String> _descriptionPresets = <String, String>{};
 
   List<Map<String, dynamic>> _categories = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _barangays = <Map<String, dynamic>>[];
@@ -72,13 +71,15 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
   LatLng? _selectedPoint;
 
   DateTime? _lastMapSearchAt;
-  final Map<String, _MapSearchResult> _mapCache = <String, _MapSearchResult>{};
+  int _centerSequence = 0;
+  bool _mapReady = false;
+  final Map<int, LatLng> _barangayCenters = <int, LatLng>{};
 
   String get _role =>
       widget.user['role']?.toString().trim().toLowerCase() ?? '';
 
   bool get _canAssessSeverity =>
-      _role == 'admin' || _role == 'official' || _role == 'dao';
+      _role == 'admin';
 
   bool get _canManageBarangays => _permissions['can_manage_barangays'] == true;
 
@@ -90,10 +91,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
 
   @override
   void dispose() {
-    _titleController.dispose();
     _descriptionController.dispose();
-    _locationController.dispose();
-    _mapSearchController.dispose();
     _barangayNameController.dispose();
     _mapController.dispose();
     super.dispose();
@@ -115,6 +113,12 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
 
       setState(() {
         _categories = _mapList(data['categories']);
+        _descriptionPresets = _map(data['description_presets']).map(
+          (key, value) => MapEntry(key, value.toString()),
+        );
+        if (!_descriptionPresets.containsKey(_descriptionChoice)) {
+          _descriptionChoice = '__custom';
+        }
         _barangays = _mapList(data['barangays']);
         _severities = _mapList(data['severity_options']);
         _submissionInfo = _map(data['submission_info']);
@@ -229,10 +233,8 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
         _barangayAddError = null;
         _barangayNameController.clear();
 
-        if (createdIsAvailable) {
-          _barangayId = createdId;
-        }
       });
+      if (createdIsAvailable) _selectBarangay(createdId);
 
       _showMessage(
         response['message']?.toString() ?? 'Barangay added successfully.',
@@ -380,8 +382,8 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
         barangayId: barangayId,
       );
 
-      if (_barangayId == barangayId) {
-        _barangayId = null;
+      if (_barangayId == barangayId && mounted) {
+        _selectBarangay(null);
       }
 
       await _loadOptions();
@@ -415,13 +417,13 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
 
   Future<void> _takeEvidencePhoto() async {
     if (_evidence.length >= _maxFiles) {
-      _showMessage('Maximum $_maxFiles evidence files are allowed.');
+      _showMessage('Maximum $_maxFiles attachments are allowed.');
       return;
     }
 
     final photo = await capturePhotoInApp(
       context,
-      title: 'Take Incident Evidence Photo',
+      title: 'Take Incident Attachment Photo',
     );
 
     if (photo == null || !mounted) {
@@ -435,7 +437,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
     final combined = <PlatformFile>[..._evidence, ...files];
 
     if (combined.length > _maxFiles) {
-      _showMessage('Maximum $_maxFiles evidence files are allowed.');
+      _showMessage('Maximum $_maxFiles attachments are allowed.');
       return;
     }
 
@@ -458,7 +460,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
       final extension = file.extension?.trim().toLowerCase() ?? '';
 
       if (!_allowedExtensions.contains(extension)) {
-        _showMessage('${file.name} is not an allowed evidence type.');
+        _showMessage('${file.name} is not an allowed attachment type.');
         return;
       }
     }
@@ -476,11 +478,13 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
 
   void _placePin(
     LatLng point, {
-    String message = 'Map pin placed manually.',
+    String message = 'Location pinned.',
     bool moveMap = false,
   }) {
     setState(() {
+      ++_centerSequence;
       _selectedPoint = point;
+      _mapSearching = false;
       _mapStatus = message;
     });
 
@@ -491,145 +495,80 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
 
   void _clearPin() {
     setState(() {
+      ++_centerSequence;
       _selectedPoint = null;
-      _mapStatus = 'Map pin cleared.';
+      _mapSearching = false;
+      _mapStatus = '';
     });
   }
 
-  Future<void> _searchMap() async {
-    if (_mapSearching) {
-      return;
-    }
-
-    final rawQuery = _mapSearchController.text.trim();
-
-    if (rawQuery.isEmpty) {
-      setState(() {
-        _mapStatus = 'Type a place, road, landmark, or barangay first.';
-      });
-      return;
-    }
-
-    final cacheKey = rawQuery.toLowerCase();
-    final cached = _mapCache[cacheKey];
-
+  Future<void> _centerOnBarangay() async {
+    final id = _barangayId;
+    final sequence = ++_centerSequence;
+    if (!_mapReady || id == null || _selectedPoint != null) return;
+    bool current() => mounted && _mapReady && sequence == _centerSequence &&
+        _barangayId == id && _selectedPoint == null;
+    final cached = _barangayCenters[id];
     if (cached != null) {
-      _placePin(
-        cached.point,
-        message: 'Location found and pin was placed.',
-        moveMap: true,
-      );
+      if (current()) {
+        _mapController.move(cached, 15);
+        setState(() { _mapSearching = false; _mapStatus = ''; });
+      }
       return;
     }
-
-    setState(() {
-      _mapSearching = true;
-      _mapStatus = 'Searching map location...';
-    });
-
+    setState(() { _mapSearching = true; _mapStatus = ''; });
     try {
       final previous = _lastMapSearchAt;
-
       if (previous != null) {
         final elapsed = DateTime.now().difference(previous);
-
         if (elapsed < const Duration(seconds: 1)) {
           await Future<void>.delayed(const Duration(seconds: 1) - elapsed);
         }
       }
-
+      if (!current()) return;
       _lastMapSearchAt = DateTime.now();
-
-      final uri = Uri.https(
-        'nominatim.openstreetmap.org',
-        '/search',
-        <String, String>{
-          'format': 'jsonv2',
-          'limit': '1',
-          'q': '$rawQuery, Dao, Capiz, Philippines',
-        },
-      );
-
-      final response = await http
-          .get(
-            uri,
-            headers: const <String, String>{
-              'Accept': 'application/json',
-              'User-Agent':
-                  'TabangNowMobile/1.0 '
-                  '(com.example.tabangnow_flutter)',
-            },
-          )
-          .timeout(const Duration(seconds: 12));
-
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw Exception('Map search failed.');
-      }
-
-      final decoded = jsonDecode(response.body);
-
-      if (decoded is! List || decoded.isEmpty) {
-        if (!mounted) {
-          return;
-        }
-
-        setState(() {
-          _mapSearching = false;
-          _mapStatus =
-              'No map result found. Try a nearby landmark '
-              'or barangay name.';
-        });
-        return;
-      }
-
-      final raw = decoded.first;
-
-      if (raw is! Map) {
-        throw Exception('Invalid map result.');
-      }
-
-      final item = Map<String, dynamic>.from(raw);
-      final latitude = double.tryParse(item['lat']?.toString() ?? '');
-      final longitude = double.tryParse(item['lon']?.toString() ?? '');
-
-      if (latitude == null || longitude == null) {
-        throw Exception('Invalid map coordinates.');
-      }
-
-      final result = _MapSearchResult(
-        point: LatLng(latitude, longitude),
-        displayName: item['display_name']?.toString() ?? rawQuery,
-      );
-
-      _mapCache[cacheKey] = result;
-
-      if (!mounted) {
-        return;
-      }
-
-      setState(() {
-        _mapSearching = false;
+      final name = _selectedName(_barangays, id);
+      final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+        'format': 'jsonv2', 'limit': '1',
+        'q': '$name, Dao, Capiz, Philippines',
       });
-
-      _placePin(
-        result.point,
-        message:
-            'Location found and pin was placed.\n'
-            '${result.displayName}',
-        moveMap: true,
-      );
+      final response = await http.get(uri, headers: const {
+        'Accept': 'application/json', 'User-Agent': 'TabangNowMobile/1.0 (ph.tabangnow.dao)',
+      }).timeout(const Duration(seconds: 10));
+      if (!current()) return;
+      if (response.statusCode != 200) throw StateError('Map lookup unavailable');
+      final results = jsonDecode(response.body);
+      if (results is! List || results.isEmpty || results.first is! Map) {
+        throw StateError('Barangay center unavailable');
+      }
+      final item = results.first as Map;
+      final lat = double.tryParse(item['lat']?.toString() ?? '');
+      final lng = double.tryParse(item['lon']?.toString() ?? '');
+      if (lat == null || lng == null || !lat.isFinite || !lng.isFinite ||
+          lat.abs() > 90 || lng.abs() > 180) {
+        throw StateError('Invalid coordinates');
+      }
+      final center = LatLng(lat, lng);
+      _barangayCenters[id] = center;
+      // A barangay centroid is not an incident location. Only a tap saves a pin.
+      _mapController.move(center, 15);
+      setState(() { _mapStatus = ''; });
     } catch (_) {
-      if (!mounted) {
-        return;
-      }
-
-      setState(() {
-        _mapSearching = false;
-        _mapStatus =
-            'Map search failed. Check your internet '
-            'connection and try again.';
-      });
+      if (current()) setState(() => _mapStatus = 'Barangay center unavailable. Tap the map to pin the location.');
+    } finally {
+      if (current()) setState(() => _mapSearching = false);
     }
+  }
+
+  void _selectBarangay(int? value) {
+    ++_centerSequence;
+    setState(() {
+      _barangayId = value;
+      _selectedPoint = null;
+      _mapSearching = false;
+      _mapStatus = '';
+    });
+    _centerOnBarangay();
   }
 
   Future<void> _submit() async {
@@ -644,10 +583,12 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
       return;
     }
 
-    if (_canAssessSeverity && _priority == null) {
-      setState(() {
-        _error = 'Select a severity after assessing the incident.';
-      });
+    if (_selectedPoint == null) {
+      setState(() => _error = 'Pin the incident location on the map.');
+      return;
+    }
+    if (_descriptionController.text.trim().isEmpty) {
+      setState(() => _error = 'Select a description.');
       return;
     }
 
@@ -658,12 +599,12 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
 
     try {
       await widget.incidentService.createIncident(
-        title: _titleController.text,
+        title: _selectedName(_categories, _categoryId),
         description: _descriptionController.text,
         categoryId: _categoryId!,
         barangayId: _barangayId!,
-        priority: _canAssessSeverity ? (_priority ?? 'low') : 'low',
-        locationAddress: _locationController.text,
+        priority: _canAssessSeverity ? (_priority ?? '') : 'low',
+        locationAddress: '${_selectedName(_barangays, _barangayId)}, Dao, Capiz',
         latitude: _selectedPoint?.latitude,
         longitude: _selectedPoint?.longitude,
         evidence: _evidence,
@@ -752,24 +693,20 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 18, 16, 30),
         children: <Widget>[
-          const _PageIntro(),
-          const SizedBox(height: 16),
           _FormSection(
             title: 'Incident Details',
-            subtitle: 'Describe what happened clearly and accurately.',
+            subtitle: '',
             child: _incidentFields(),
           ),
           const SizedBox(height: 16),
           _FormSection(
             title: 'Location',
-            subtitle:
-                'Provide the barangay, exact landmark, and '
-                'search or pin the location on the map.',
+            subtitle: '',
             child: _locationFields(),
           ),
           const SizedBox(height: 16),
           _FormSection(
-            title: 'Upload Evidence',
+            title: 'Attachments',
             subtitle:
                 'Optional. Maximum $_maxFiles files. '
                 'JPG, JPEG, PNG, WEBP, or PDF only. '
@@ -789,7 +726,6 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          const _ReminderCard(),
           if (_error != null) ...<Widget>[
             const SizedBox(height: 16),
             _ValidationError(message: _error!),
@@ -828,34 +764,50 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
     );
   }
 
+  String _selectedName(List<Map<String, dynamic>> entries, int? id) {
+    for (final entry in entries) {
+      if (_toInt(entry['id']) == id) {
+        return entry['name']?.toString().trim() ?? '';
+      }
+    }
+    return '';
+  }
+
+  void _applyCategoryDescription(int? categoryId) {
+    final label = _selectedName(_categories, categoryId);
+    final normalized = label.toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    const aliases = <String, String>{
+      'traffic accident': 'Road accident', 'vehicular accident': 'Road accident',
+      'vehicle accident': 'Road accident', 'motorcycle accident': 'Road accident',
+      'road traffic accident': 'Road accident', 'fire': 'Fire / smoke',
+      'fire incident': 'Fire / smoke', 'smoke': 'Fire / smoke', 'flood': 'Flooding',
+      'typhoon': 'Severe weather damage', 'storm damage': 'Severe weather damage',
+      'earthquake': 'Earthquake damage', 'landslide': 'Landslide / obstruction',
+      'road obstruction': 'Landslide / obstruction', 'medical emergency': 'Medical assistance',
+      'medical incident': 'Medical assistance', 'disturbance': 'Public disturbance',
+      'public disorder': 'Public disturbance', 'utility hazard': 'Infrastructure hazard',
+      'infrastructure damage': 'Infrastructure hazard', 'community concern': 'Community safety concern',
+      'missing persons': 'Missing Person', 'noise disturbance': 'Noise Complaint',
+    };
+    final target = (aliases[normalized] ?? label).toLowerCase();
+    for (final entry in _descriptionPresets.entries) {
+      if (entry.key.toLowerCase() == target) {
+        _descriptionChoice = entry.key;
+        _descriptionController.text = entry.value;
+        return;
+      }
+    }
+    _descriptionChoice = '__custom';
+    _descriptionController.text = label.isEmpty ? '' :
+        'A report regarding $label has been submitted. Please assess the situation and coordinate appropriate assistance.';
+  }
+
   Widget _incidentFields() {
     return Column(
       children: <Widget>[
-        TextFormField(
-          controller: _titleController,
-          maxLength: 255,
-          decoration: const InputDecoration(
-            labelText: 'Incident Title',
-            hintText: 'Example: Road accident near public market',
-            border: OutlineInputBorder(),
-          ),
-          validator: (value) {
-            final text = value?.trim() ?? '';
-
-            if (text.isEmpty) {
-              return 'Incident title is required.';
-            }
-
-            if (text.length > 255) {
-              return 'Incident title must not exceed 255 characters.';
-            }
-
-            return null;
-          },
-        ),
-        const SizedBox(height: 12),
         DropdownButtonFormField<int>(
           initialValue: _categoryId,
+          isExpanded: true,
           decoration: const InputDecoration(
             labelText: 'Incident Category',
             border: OutlineInputBorder(),
@@ -878,6 +830,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
           onChanged: (value) {
             setState(() {
               _categoryId = value;
+              _applyCategoryDescription(value);
             });
           },
           validator: (value) => value == null ? 'Select a category.' : null,
@@ -885,14 +838,14 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
         const SizedBox(height: 12),
         if (_canAssessSeverity)
           DropdownButtonFormField<String>(
-            initialValue: _priority,
+            initialValue: _priority ?? '',
             decoration: const InputDecoration(
               labelText: 'Severity',
-              helperText: 'Assign severity after assessing the incident.',
               border: OutlineInputBorder(),
             ),
-            items: _severities
-                .map((item) {
+            items: <DropdownMenuItem<String>>[
+              const DropdownMenuItem(value: '', child: Text('Pending assessment')),
+              ..._severities.map((item) {
                   final value = item['value']?.toString().trim();
 
                   if (value == null || value.isEmpty) {
@@ -904,14 +857,13 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
                     child: Text(item['label']?.toString() ?? value),
                   );
                 })
-                .whereType<DropdownMenuItem<String>>()
-                .toList(),
+                .whereType<DropdownMenuItem<String>>(),
+            ],
             onChanged: (value) {
               setState(() {
                 _priority = value;
               });
             },
-            validator: (value) => value == null ? 'Select a severity.' : null,
           )
         else
           Container(
@@ -933,40 +885,46 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
                 ),
                 SizedBox(height: 4),
                 Text(
-                  'Severity will be assigned by an administrator or Dao official after the situation is assessed.',
+                  'Pending assessment by DERU.',
                 ),
               ],
             ),
           ),
         const SizedBox(height: 12),
-        TextFormField(
-          controller: _descriptionController,
-          minLines: 6,
-          maxLines: 9,
-          maxLength: 3000,
-          decoration: const InputDecoration(
-            labelText: 'Description',
-            alignLabelWithHint: true,
-            hintText:
-                'Describe what happened, who was involved, '
-                'visible danger, injuries, damage, or other '
-                'important details...',
-            border: OutlineInputBorder(),
-          ),
-          validator: (value) {
-            final text = value?.trim() ?? '';
-
-            if (text.isEmpty) {
-              return 'Description is required.';
-            }
-
-            if (text.length > 3000) {
-              return 'Description must not exceed 3000 characters.';
-            }
-
-            return null;
+        DropdownButtonFormField<String>(
+          key: ValueKey(_descriptionChoice),
+          initialValue: _descriptionChoice,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Description'),
+          items: <DropdownMenuItem<String>>[
+            ..._descriptionPresets.keys.map((label) => DropdownMenuItem(
+              value: label, child: Text(label, overflow: TextOverflow.ellipsis),
+            )),
+            const DropdownMenuItem(value: '__custom', child: Text('Other / custom details')),
+          ],
+          onChanged: (value) {
+            if (value == null) return;
+            setState(() {
+              _descriptionChoice = value;
+              if (value != '__custom') {
+                _descriptionController.text = _descriptionPresets[value] ?? '';
+              }
+            });
           },
         ),
+        const SizedBox(height: 8),
+        if (_descriptionChoice == '__custom')
+          TextFormField(
+            controller: _descriptionController,
+            minLines: 2,
+            maxLines: 4,
+            maxLength: 3000,
+            decoration: const InputDecoration(labelText: 'Description'),
+            validator: (value) => (value?.trim().isEmpty ?? true)
+                ? 'Description is required.' : null,
+          )
+        else
+          Text(_descriptionController.text),
       ],
     );
   }
@@ -1085,80 +1043,16 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
               })
               .whereType<DropdownMenuItem<int>>()
               .toList(),
-          onChanged: (value) {
-            setState(() {
-              _barangayId = value;
-            });
-          },
+          onChanged: _selectBarangay,
           validator: (value) => value == null ? 'Select a barangay.' : null,
         ),
         const SizedBox(height: 12),
-        TextFormField(
-          controller: _locationController,
-          minLines: 4,
-          maxLines: 5,
-          maxLength: 500,
-          decoration: const InputDecoration(
-            labelText: 'Exact Location / Landmark',
-            alignLabelWithHint: true,
-            hintText:
-                'Example: Near Dao Public Market, beside '
-                'the tricycle terminal...',
-            border: OutlineInputBorder(),
-          ),
-          validator: (value) {
-            final text = value?.trim() ?? '';
-
-            if (text.isEmpty) {
-              return 'Incident location is required.';
-            }
-
-            if (text.length > 500) {
-              return 'Location must not exceed 500 characters.';
-            }
-
-            return null;
-          },
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _mapSearchController,
-          textInputAction: TextInputAction.search,
-          onSubmitted: (_) => _searchMap(),
-          decoration: InputDecoration(
-            labelText: 'Search Location on Map',
-            hintText: 'Search place, road, landmark, or barangay...',
-            prefixIcon: const Icon(Icons.search_rounded),
-            suffixIcon: IconButton(
-              onPressed: _mapSearching ? null : _searchMap,
-              icon: _mapSearching
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.arrow_forward_rounded),
-            ),
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Text(
-                _mapStatus,
-                style: TextStyle(
-                  color: TabangNowTheme.of(context).textMuted,
-                  fontSize: 12,
-                  height: 1.4,
-                ),
-              ),
-            ),
-            if (_selectedPoint != null)
-              TextButton(onPressed: _clearPin, child: const Text('Clear Pin')),
-          ],
-        ),
+        Row(children: [
+          const Expanded(child: Text('Pin Incident Location', style: TextStyle(fontWeight: FontWeight.w600))),
+          if (_mapSearching) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+          TextButton(onPressed: _selectedPoint == null ? null : _clearPin, child: const Text('Clear Pin')),
+        ]),
+        if (_mapStatus.isNotEmpty) Text(_mapStatus, style: TextStyle(color: TabangNowTheme.of(context).textMuted, fontSize: 12)),
         const SizedBox(height: 8),
         ClipRRect(
           borderRadius: BorderRadius.circular(16),
@@ -1169,6 +1063,14 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
               options: MapOptions(
                 initialCenter: _daoCenter,
                 initialZoom: 14,
+                onMapReady: () {
+                  _mapReady = true;
+                  if (_barangayId != null && _selectedPoint == null) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) _centerOnBarangay();
+                    });
+                  }
+                },
                 onTap: (_, point) {
                   _placePin(point);
                 },
@@ -1242,7 +1144,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
                 : _takeEvidencePhoto,
             icon: const Icon(Icons.camera_alt_outlined),
             label: Text(
-              _evidence.isEmpty ? 'Take Evidence Photo' : 'Take Another Photo',
+              _evidence.isEmpty ? 'Take Attachment Photo' : 'Take Another Photo',
             ),
           ),
         ),
@@ -1256,8 +1158,8 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
             icon: const Icon(Icons.attach_file_rounded),
             label: Text(
               _evidence.isEmpty
-                  ? 'Choose Existing Evidence'
-                  : 'Add Existing Evidence '
+                  ? 'Choose Attachments'
+                  : 'Add Attachments '
                         '(${_evidence.length}/$_maxFiles)',
             ),
           ),
@@ -1320,50 +1222,6 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
   }
 }
 
-class _PageIntro extends StatelessWidget {
-  const _PageIntro();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: _panelDecoration(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            'INCIDENT REPORTING',
-            style: TextStyle(
-              color: Color(0xFF1D4ED8),
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.6,
-            ),
-          ),
-          SizedBox(height: 5),
-          Text(
-            'Report New Incident',
-            style: TextStyle(
-              color: TabangNowTheme.of(context).textMain,
-              fontSize: 25,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          SizedBox(height: 7),
-          Text(
-            'Submit a real community safety incident report '
-            'for review and response by authorized personnel.',
-            style: TextStyle(
-              color: TabangNowTheme.of(context).textMuted,
-              height: 1.45,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _FormSection extends StatelessWidget {
   const _FormSection({
     required this.title,
@@ -1395,8 +1253,8 @@ class _FormSection extends StatelessWidget {
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
+                if (subtitle.isNotEmpty) const SizedBox(height: 4),
+                if (subtitle.isNotEmpty) Text(
                   subtitle,
                   style: TextStyle(
                     color: TabangNowTheme.of(context).textMuted,
@@ -1496,7 +1354,7 @@ class _SelectedEvidenceCard extends StatelessWidget {
           ),
           IconButton(
             onPressed: onRemove,
-            tooltip: 'Remove evidence',
+            tooltip: 'Remove attachment',
             icon: const Icon(Icons.close_rounded),
           ),
         ],
@@ -1591,40 +1449,6 @@ class _InfoLine extends StatelessWidget {
   }
 }
 
-class _ReminderCard extends StatelessWidget {
-  const _ReminderCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFFEFF6FF),
-        border: Border.all(color: const Color(0xFFBFDBFE)),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            'Reminder',
-            style: TextStyle(
-              color: Color(0xFF1E3A8A),
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          SizedBox(height: 6),
-          Text(
-            'Submit only real and accurate incident information. '
-            'False or misleading reports may delay emergency response.',
-            style: TextStyle(color: Color(0xFF1E40AF), height: 1.45),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _ValidationError extends StatelessWidget {
   const _ValidationError({required this.message});
 
@@ -1648,13 +1472,6 @@ class _ValidationError extends StatelessWidget {
       ),
     );
   }
-}
-
-class _MapSearchResult {
-  const _MapSearchResult({required this.point, required this.displayName});
-
-  final LatLng point;
-  final String displayName;
 }
 
 DateTime? _parseDate(Object? value) {

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../core/tabangnow_theme.dart';
+import '../core/app_role.dart';
 import '../services/user_management_service.dart';
 import 'user_management_form_screen.dart';
 
@@ -220,7 +221,7 @@ class _UserManagementDetailScreenState
     final confirmed = await _confirm(
       title: 'Permanent Delete',
       message:
-          'Permanently delete ${_text(_user['name'], 'this user')}? Account-specific sessions, tokens, notifications, Employee/Tanod links, and profile data will be removed. Historical system references are preserved through the Deleted User placeholder. This cannot be undone.',
+          'Permanently delete ${_text(_user['name'], 'this user')}? Account-specific sessions, tokens, notifications, employee and roster links, and profile data will be removed. Historical system references are preserved through the Deleted User placeholder. This cannot be undone.',
       confirmLabel: 'Permanent Delete',
       destructive: true,
     );
@@ -408,7 +409,7 @@ class _UserManagementDetailScreenState
               ),
               const SizedBox(height: 5),
               Text(
-                '${_text(_user['role_label'], 'User')} account',
+                '${AppRoleX.fromRaw(_user['role']).label} account',
                 style: TextStyle(color: palette.textMuted),
               ),
               const SizedBox(height: 12),
@@ -430,7 +431,7 @@ class _UserManagementDetailScreenState
                         : _BadgeSemantic.neutral,
                   ),
                   _StateBadge(
-                    label: _text(_user['role_label'], 'User'),
+                    label: AppRoleX.fromRaw(_user['role']).label,
                     semantic: _BadgeSemantic.primary,
                   ),
                 ],
@@ -456,7 +457,7 @@ class _UserManagementDetailScreenState
                 label: 'Barangay',
                 value: _text(_user['barangay_name'], '—'),
               ),
-              _InfoLine(label: 'Role', value: _text(_user['role_label'], '—')),
+              _InfoLine(label: 'Role', value: AppRoleX.fromRaw(_user['role']).label),
               _InfoLine(
                 label: 'Account Status',
                 value: active ? 'Active' : 'Inactive',

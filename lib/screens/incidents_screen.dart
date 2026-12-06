@@ -184,7 +184,7 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete Incident'),
         content: Text(
-          'Delete "$title"? This also removes related incident evidence, '
+          'Delete "$title"? This also removes related incident attachments, '
           'messages, status history, escalations, case links, and incident '
           'notifications. This action cannot be undone.',
         ),
@@ -255,13 +255,7 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final role = widget.user['role']?.toString().trim().toLowerCase() ?? '';
-
-    final pageTitle = switch (role) {
-      'tanod' => 'Assigned Incidents',
-      'resident' => 'My Incident Reports',
-      _ => 'Incidents',
-    };
+    const pageTitle = 'Incidents';
 
     return RefreshIndicator(
       onRefresh: _loadIncidents,
@@ -271,12 +265,6 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
         children: <Widget>[
           _PageHeader(
             title: pageTitle,
-            subtitle: role == 'tanod'
-                ? 'Review incidents currently assigned to you.'
-                : role == 'resident'
-                ? 'Review and monitor incident reports you submitted.'
-                : 'Review, filter, and monitor reported community '
-                      'safety incidents in Dao, Capiz.',
             canCreate: _canCreate,
             onCreate: _openReportIncident,
           ),
@@ -285,8 +273,7 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
           const SizedBox(height: 16),
           _SectionHeader(
             title: 'Incident Reports',
-            subtitle:
-                'Latest incident reports based on your access level. $_total record${_total == 1 ? '' : 's'}.',
+            subtitle: '$_total record${_total == 1 ? '' : 's'}',
           ),
           const SizedBox(height: 12),
           if (_loading)
@@ -354,7 +341,7 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
             onSubmitted: (_) => _loadIncidents(),
             decoration: const InputDecoration(
               labelText: 'Search',
-              hintText: 'Search title, description, barangay...',
+              hintText: 'Search ID, incident, severity, location, status, date...',
               prefixIcon: Icon(Icons.search_rounded),
               border: OutlineInputBorder(),
             ),
@@ -476,13 +463,11 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
 class _PageHeader extends StatelessWidget {
   const _PageHeader({
     required this.title,
-    required this.subtitle,
     required this.canCreate,
     required this.onCreate,
   });
 
   final String title;
-  final String subtitle;
   final bool canCreate;
   final VoidCallback onCreate;
 
@@ -500,15 +485,6 @@ class _PageHeader extends StatelessWidget {
               color: TabangNowTheme.of(context).textMain,
               fontSize: 25,
               fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 7),
-          Text(
-            subtitle,
-            style: TextStyle(
-              color: TabangNowTheme.of(context).textMuted,
-              fontSize: 13,
-              height: 1.45,
             ),
           ),
           if (canCreate) ...<Widget>[
@@ -611,7 +587,7 @@ class _IncidentReportCard extends StatelessWidget {
             children: <Widget>[
               Expanded(
                 child: Text(
-                  '#$id',
+                  'INC-$id',
                   style: TextStyle(
                     color: TabangNowTheme.of(context).textSoft,
                     fontSize: 12,
@@ -751,7 +727,9 @@ class _SeverityBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final normalized = priority.trim().toLowerCase();
+    final normalized = label == 'Pending Assessment'
+        ? 'pending_assessment'
+        : priority.trim().toLowerCase();
 
     final (background, foreground, border) = switch (normalized) {
       'critical' || 'emergency' => (

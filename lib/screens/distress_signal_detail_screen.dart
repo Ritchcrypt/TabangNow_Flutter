@@ -1,19 +1,24 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../services/auth_service.dart';
 import '../services/distress_signal_service.dart';
+import '../widgets/distress_live_location_panel.dart';
 
 class DistressSignalDetailScreen extends StatefulWidget {
   const DistressSignalDetailScreen({
     super.key,
     required this.authService,
     required this.alertId,
+    this.residentView = false,
   });
 
   final AuthService authService;
   final int alertId;
+  final bool residentView;
 
   @override
   State<DistressSignalDetailScreen> createState() =>
@@ -28,49 +33,96 @@ class _DistressSignalDetailScreenState
   bool _changingState = false;
   String? _error;
   Map<String, dynamic> _alert = <String, dynamic>{};
+  Future<Uint8List?>? _reporterPhoto;
+  Timer? _refreshTimer;
+  bool _refreshing = false;
+  int _stateRevision = 0;
+
+  bool get _visible {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    return mounted &&
+        (lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+        (ModalRoute.of(context)?.isCurrent ?? true);
+  }
 
   @override
   void initState() {
     super.initState();
     _service = DistressSignalService(authService: widget.authService);
     _load();
+    _refreshTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (_visible && _error == null) {
+        unawaited(_load(background: true));
+      }
+    });
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
 
+  Future<void> _load({bool background = false}) async {
+    if (!mounted || _refreshing || _changingState) {
+      return;
+    }
+    _refreshing = true;
+    final revision = _stateRevision;
+    if (!background && (_alert.isEmpty || _error != null)) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
-      final alert = await _service.show(widget.alertId);
-
-      if (!mounted) {
+      final alert = await _service.show(widget.alertId, residentView: widget.residentView);
+      if (!mounted || revision != _stateRevision || _changingState) {
         return;
       }
-
+      if (alert.isEmpty) {
+        throw const AuthException('Unable to load this distress signal.');
+      }
       setState(() {
+        final previousUser = _alert['user'];
+        final currentUser = alert['user'];
+        final sameReporter = previousUser is Map && currentUser is Map &&
+            previousUser['id'] == currentUser['id'];
+        if (!widget.residentView && alert['has_reporter_photo'] == true) {
+          if (!background || !sameReporter || _reporterPhoto == null) {
+            _reporterPhoto = _service.reporterPhoto(widget.alertId);
+          }
+        } else {
+          _reporterPhoto = null;
+        }
         _alert = alert;
         _loading = false;
+        _error = null;
       });
     } on AuthException catch (exception) {
-      if (!mounted) {
+      if (!mounted || revision != _stateRevision || _changingState) {
         return;
       }
-
-      setState(() {
-        _loading = false;
-        _error = exception.message;
-      });
+      final inaccessible = const {401, 403, 404, 410}.contains(exception.statusCode);
+      if (!background || inaccessible) {
+        setState(() {
+          if (inaccessible) {
+            _alert = <String, dynamic>{};
+            _reporterPhoto = null;
+          }
+          _loading = false;
+          _error = exception.message;
+        });
+      }
     } catch (_) {
-      if (!mounted) {
-        return;
+      if (mounted && revision == _stateRevision && !_changingState && !background) {
+        setState(() {
+          _loading = false;
+          _error = 'Unable to load this distress signal.';
+        });
       }
-
-      setState(() {
-        _loading = false;
-        _error = 'Unable to load this distress signal.';
-      });
+    } finally {
+      _refreshing = false;
     }
   }
 
@@ -87,7 +139,7 @@ class _DistressSignalDetailScreenState
       return;
     }
 
-    final code = _text(_alert['alert_code'], 'this distress signal');
+    final code = distressDisplayCode(_alert);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
@@ -118,6 +170,7 @@ class _DistressSignalDetailScreenState
     }
 
     setState(() {
+      _stateRevision++;
       _changingState = true;
     });
 
@@ -166,6 +219,7 @@ class _DistressSignalDetailScreenState
     }
 
     setState(() {
+      _stateRevision++;
       _changingState = true;
     });
 
@@ -227,7 +281,11 @@ class _DistressSignalDetailScreenState
                 children: <Widget>[
                   _AlertHeader(alert: _alert),
                   const SizedBox(height: 14),
+                  Container(
+                    decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, border: Border.all(color: Theme.of(context).dividerColor), borderRadius: BorderRadius.circular(16)),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
                   _SectionCard(
+                    integrated: true,
                     title: 'Emergency',
                     child: Text(
                       _text(
@@ -237,14 +295,25 @@ class _DistressSignalDetailScreenState
                       style: const TextStyle(fontSize: 15, height: 1.55),
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const Divider(height: 1),
                   _SectionCard(
+                    integrated: true,
                     title: 'Caller',
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
+                        if (!widget.residentView && _alert['user'] is Map) ...[
+                          FutureBuilder<Uint8List?>(future: _reporterPhoto, builder: (context, snapshot) {
+                            final bytes = _reporterPhoto == null ? null : snapshot.data;
+                            return CircleAvatar(radius: 26, child: bytes == null
+                                ? const Icon(Icons.person_outline)
+                                : ClipOval(child: Image.memory(bytes, width: 52, height: 52,
+                                    fit: BoxFit.cover, errorBuilder: (_, _, _) => const Icon(Icons.person_outline))));
+                          }),
+                          const SizedBox(height: 12),
+                        ],
                         _Field(
-                          label: 'Submitted mobile number',
+                          label: 'Mobile Number',
                           value: _text(
                             _alert['contact_number'],
                             'Not provided',
@@ -253,7 +322,7 @@ class _DistressSignalDetailScreenState
                         ),
                         const SizedBox(height: 14),
                         _Field(
-                          label: 'Linked TabangNow user',
+                          label: 'Name',
                           value: _text(
                             _alert['display_name'],
                             'Unidentified mobile user',
@@ -284,10 +353,15 @@ class _DistressSignalDetailScreenState
                       ],
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const Divider(height: 1),
+                  if (!widget.residentView) ...[
+                    _responseCard(),
+                    const Divider(height: 1),
+                  ],
+                  _historyCard(),
+                  const Divider(height: 1),
                   _locationCard(),
-                  const SizedBox(height: 14),
-                  _responseCard(),
+                  ])), 
                 ],
               ),
             ),
@@ -298,71 +372,58 @@ class _DistressSignalDetailScreenState
     final latitude = _doubleOrNull(_alert['latitude']);
     final longitude = _doubleOrNull(_alert['longitude']);
 
-    if (latitude == null || longitude == null) {
-      return const _SectionCard(
-        title: 'Location',
-        child: Text(
-          'Location is unavailable for this earlier distress signal.',
-        ),
-      );
-    }
-
-    final point = LatLng(latitude, longitude);
-    final source = _text(_alert['location_source'], 'current');
+    final point = latitude != null && longitude != null && latitude.isFinite && longitude.isFinite && latitude.abs() <= 90 && longitude.abs() <= 180
+        ? LatLng(latitude, longitude) : null;
 
     return _SectionCard(
-      title: 'Location',
+      title: 'Location Details',
+      integrated: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           _Field(
-            label: 'Location source',
-            value: source == 'last_known'
-                ? 'Last known device location'
-                : 'Current device GPS',
-          ),
-          const SizedBox(height: 12),
-          _Field(label: 'Latitude', value: latitude.toStringAsFixed(7)),
-          const SizedBox(height: 10),
-          _Field(label: 'Longitude', value: longitude.toStringAsFixed(7)),
-          const SizedBox(height: 10),
-          _Field(
-            label: 'Accuracy',
-            value: _alert['accuracy_meters'] == null
-                ? 'Not reported'
-                : '${_doubleOrNull(_alert['accuracy_meters'])?.toStringAsFixed(1) ?? _alert['accuracy_meters']} meters',
+            label: 'Address',
+            value: _text(_alert['reported_location_address'], point == null ? 'No location recorded' : 'Use the recorded pin'),
           ),
           const SizedBox(height: 16),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: SizedBox(
-              height: 230,
-              child: FlutterMap(
-                options: MapOptions(initialCenter: point, initialZoom: 16),
-                children: <Widget>[
-                  TileLayer(
-                    urlTemplate:
-                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                    userAgentPackageName: 'com.example.tabangnow_flutter',
-                  ),
-                  MarkerLayer(
-                    markers: <Marker>[
-                      Marker(
-                        point: point,
-                        width: 52,
-                        height: 52,
-                        child: const Icon(
-                          Icons.location_pin,
-                          color: Color(0xFFDC2626),
-                          size: 48,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+          DistressLiveLocationPanel(
+            key: ValueKey('${widget.alertId}-${_text(_alert['status']) == 'resolved'}'),
+            service: _service, alertId: widget.alertId,
+            residentView: widget.residentView,
+            resolved: _text(_alert['status']) == 'resolved', point: point,
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _historyCard() {
+    final colors = Theme.of(context).colorScheme;
+    return _SectionCard(
+      title: 'Status History',
+      integrated: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          _historyEntry('Reported', distressReportedTime(_alert), colors.primary),
+          if (_text(_alert['acknowledged_at']).isNotEmpty)
+            _historyEntry('Acknowledged', _responseValue('acknowledged_at', 'acknowledged_by'), colors.tertiary),
+          if (_text(_alert['resolved_at']).isNotEmpty)
+            _historyEntry('Resolved', _responseValue('resolved_at', 'resolved_by'), colors.primary),
+        ],
+      ),
+    );
+  }
+
+  Widget _historyEntry(String label, String value, Color color) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(Icons.circle, size: 12, color: color),
+          const SizedBox(width: 10),
+          Expanded(child: _Field(label: label, value: value)),
         ],
       ),
     );
@@ -373,6 +434,7 @@ class _DistressSignalDetailScreenState
 
     return _SectionCard(
       title: 'Response',
+      integrated: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -404,16 +466,7 @@ class _DistressSignalDetailScreenState
             const SizedBox(height: 14),
             const LinearProgressIndicator(),
           ],
-          const SizedBox(height: 18),
-          _Field(
-            label: 'Acknowledged',
-            value: _responseValue('acknowledged_at', 'acknowledged_by'),
-          ),
-          const SizedBox(height: 12),
-          _Field(
-            label: 'Resolved',
-            value: _responseValue('resolved_at', 'resolved_by'),
-          ),
+
         ],
       ),
     );
@@ -474,7 +527,7 @@ class _AlertHeader extends StatelessWidget {
             children: <Widget>[
               Expanded(
                 child: Text(
-                  _text(alert['alert_code'], 'SOS'),
+                  distressDisplayCode(alert),
                   style: const TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w900,
@@ -503,7 +556,7 @@ class _AlertHeader extends StatelessWidget {
           ),
           const SizedBox(height: 7),
           Text(
-            'Triggered ${_text(alert['triggered_at'], 'Unknown time')}',
+            'Reported ${distressReportedTime(alert)}',
             style: const TextStyle(fontSize: 12),
           ),
         ],
@@ -513,7 +566,8 @@ class _AlertHeader extends StatelessWidget {
 }
 
 class _SectionCard extends StatelessWidget {
-  const _SectionCard({required this.title, required this.child});
+  const _SectionCard({required this.title, required this.child, this.integrated = false});
+  final bool integrated;
 
   final String title;
   final Widget child;
@@ -525,7 +579,7 @@ class _SectionCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
+      decoration: integrated ? null : BoxDecoration(
         color: theme.colorScheme.surface,
         border: Border.all(color: theme.dividerColor),
         borderRadius: BorderRadius.circular(16),

@@ -17,14 +17,18 @@ void main() {
       "label: 'Time Reported'",
       "title: 'Description'",
       "title: 'Location Details'",
-      "title: 'Evidence / Attachments'",
+      "title: 'Attachments'",
       "title: 'Reporter Information'",
       "title: 'Record Info'",
       "title: 'Update Incident'",
       "labelText: 'Status'",
       "child: const Text('Save Update')",
       "title: 'Escalate Incident'",
-      "labelText: 'Agency'",
+      "CheckboxListTile(",
+      "_selectedAgencies.contains(",
+      "_selectedAgencies.length >= 10",
+      "agencies: agencies",
+      "_options['agency_reason_presets']",
       "labelText: 'Escalation Reason'",
       "title: 'Status History'",
     ]) {
@@ -34,6 +38,37 @@ void main() {
         reason: 'Missing website marker: $marker',
       );
     }
+  });
+
+  test('multi-agency escalation replaces the single-agency dropdown', () {
+    final source = File(
+      'lib/screens/incident_detail_screen.dart',
+    ).readAsStringSync();
+    final service = File('lib/services/incident_service.dart').readAsStringSync();
+
+    expect(source, isNot(contains("labelText: 'Agency'")));
+    expect(source, contains('_selectedAgencies.add(value)'));
+    expect(source, contains('_selectedAgencies.remove(value)'));
+    expect(source, contains('_selectedAgencies.toList()..sort()'));
+    expect(source, contains('presets[name]'));
+    expect(
+      source,
+      matches(RegExp(r'onPressed:\s*_actionBusy\s*\|\|\s*_selectedAgencies\.isEmpty\s*\|\|\s*selectedReason\.isEmpty\s*\|\|\s*selectedReason\.length > 3000\s*\? null : _escalate')),
+    );
+    expect(source, contains('reason: reason'));
+    expect(source, contains('if (reason.isEmpty || reason.length > 3000)'));
+    expect(service, contains("'agencies': ?agencies"));
+  });
+
+  test('agency directory uses authorized shared API and preserves history', () {
+    final source = File('lib/screens/incident_detail_screen.dart').readAsStringSync();
+    final service = File('lib/services/incident_service.dart').readAsStringSync();
+    expect(source, contains("_can('can_manage_agencies')"));
+    expect(source, contains('Remove agency?'));
+    expect(source, contains('Existing records will remain.'));
+    expect(source, contains('Reason title (optional)'));
+    expect(service, contains('/escalation-agencies'));
+    expect(source, contains("title: 'No attachments uploaded'"));
   });
 
   test('removed Incident UI is not reintroduced', () {
@@ -67,6 +102,8 @@ void main() {
 
     expect(source, contains('widget.incidentService.updateStatus('));
     expect(source, contains('statusId: statusId'));
+    expect(source, contains("priority: _can('can_assess_severity') ? _selectedSeverity : null"));
+    expect(source, contains("incident['severity_needs_assessment'] == true"));
     expect(
       source,
       contains("includeAssignedTo: _can('can_assign') && _assignmentChanged"),

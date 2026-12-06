@@ -114,6 +114,40 @@ class BrandingService {
     return data;
   }
 
+  static String authBackgroundUrl() =>
+      '$baseUrl/auth/background?v=${DateTime.now().millisecondsSinceEpoch}';
+
+  Future<Uint8List> sidebarBytes(String version) async {
+    final response = await _client.get(
+      Uri.parse('$baseUrl/api/v1/system-branding/sidebar-background').replace(queryParameters: {'v': version}),
+      headers: await _headers(),
+    ).timeout(const Duration(seconds: 20));
+    if (response.statusCode == 200) return response.bodyBytes;
+    throw AuthException('Unable to load sidebar background.', statusCode: response.statusCode);
+  }
+
+  Future<void> updateBackground({required bool sidebar, required PlatformFile file}) async {
+    final kind = sidebar ? 'sidebar' : 'auth';
+    final field = '${kind}_background';
+    final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/api/v1/system-branding/$kind-background'));
+    request.headers.addAll(await _headers());
+    if (file.path != null) {
+      request.files.add(await http.MultipartFile.fromPath(field, file.path!, filename: file.name));
+    } else if (file.bytes != null) {
+      request.files.add(http.MultipartFile.fromBytes(field, file.bytes!, filename: file.name));
+    } else {
+      throw const AuthException('Unable to read the selected image.');
+    }
+    final response = await http.Response.fromStream(await _client.send(request).timeout(const Duration(seconds: 60))).timeout(const Duration(seconds: 60));
+    await _decodeAuthorizedResponse(response);
+  }
+
+  Future<void> resetBackground({required bool sidebar}) async {
+    final kind = sidebar ? 'sidebar' : 'auth';
+    final response = await _client.delete(Uri.parse('$baseUrl/api/v1/system-branding/$kind-background'), headers: await _headers()).timeout(const Duration(seconds: 20));
+    await _decodeAuthorizedResponse(response);
+  }
+
   Future<Map<String, String>> _headers() async {
     final token = await _requiredToken();
 

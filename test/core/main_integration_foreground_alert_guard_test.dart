@@ -17,6 +17,39 @@ void main() {
     );
   });
 
+  test('alarms are not acknowledged by app startup or resume alone', () {
+    final source = File('lib/services/native_push_service.dart').readAsStringSync();
+    final initialize = source.substring(
+      source.indexOf('Future<void> initialize() async'),
+      source.indexOf('await messaging.setAutoInitEnabled(true)'),
+    );
+    expect(initialize, contains(RegExp(
+      r'if \(launchData != null\) \{\s*await TabangNowNotificationAlert.stopPersistentAlert\(\);',
+    )));
+    final resume = source.substring(
+      source.indexOf('void didChangeAppLifecycleState'),
+      source.indexOf('Future<void> _registerToken'),
+    );
+    expect(resume, isNot(contains('stopPersistentAlert')));
+    expect(resume, contains('syncForAuthenticatedUser'));
+  });
+
+  test('failed rendering releases only its own audible reservation', () {
+    final source = File('lib/services/background_notification_alert_service.dart')
+        .readAsStringSync();
+    expect(source, contains('await _releaseFailedReservation(tier, decision)'));
+    expect(source, contains('state.lastAudibleAtMs != at'));
+    expect(source, contains('state.lastAudibleTier != name'));
+    expect(source, contains('await _hasActiveCriticalNotification() != false'));
+    expect(source, contains('reservedAtMs: now'));
+    final critical = source.substring(
+      source.indexOf('static Future<void> _showCritical'),
+      source.indexOf('static Future<void> _showModerate'),
+    );
+    expect(critical, contains('catch (_)'));
+    expect(critical, contains('repeat: 0'));
+  });
+
   test('Firebase project and notification resources stay aligned', () {
     final config = jsonDecode(
       File('android/app/google-services.json').readAsStringSync(),

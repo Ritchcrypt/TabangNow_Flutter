@@ -13,14 +13,8 @@ enum AppCapability {
 
   manageDistressSignal,
 
-  viewTanodAlerts,
-  manageOwnTanodAlerts,
-
-  viewTanodRoster,
-  manageTanodRoster,
-
-  manageTanodTasks,
-  respondToTanodTasks,
+  viewOfficialRoster,
+  manageOfficialDuty,
 
   viewAnnouncements,
   manageAnnouncements,
@@ -68,7 +62,7 @@ class AppCapabilitySet {
 /// SECURITY NOTE:
 /// This class controls Flutter visibility and affordances only.
 /// Laravel Gates/Policies and record ownership checks remain authoritative.
-/// Record-specific abilities (for example, whether a Tanod may update one
+/// Record-specific abilities (for example, whether an Official may update one
 /// particular incident) must continue to come from the API response/policy.
 class AppCapabilities {
   const AppCapabilities._();
@@ -89,13 +83,6 @@ class AppCapabilities {
 
           AppCapability.manageDistressSignal,
 
-          AppCapability.viewTanodAlerts,
-          AppCapability.manageOwnTanodAlerts,
-
-          AppCapability.viewTanodRoster,
-          AppCapability.manageTanodRoster,
-
-          AppCapability.manageTanodTasks,
 
           AppCapability.viewAnnouncements,
           AppCapability.manageAnnouncements,
@@ -128,8 +115,8 @@ class AppCapabilities {
 
           AppCapability.manageDistressSignal,
 
-          AppCapability.viewTanodRoster,
-          AppCapability.manageTanodRoster,
+          AppCapability.viewOfficialRoster,
+          AppCapability.manageOfficialDuty,
 
           AppCapability.viewAnnouncements,
 
@@ -144,21 +131,7 @@ class AppCapabilities {
         });
 
       case AppRole.tanod:
-        return const AppCapabilitySet(<AppCapability>{
-          AppCapability.viewDashboard,
-
-          AppCapability.viewIncidents,
-          AppCapability.updateIncident,
-          AppCapability.addIncidentMessage,
-
-          AppCapability.viewTanodAlerts,
-          AppCapability.manageOwnTanodAlerts,
-
-          AppCapability.respondToTanodTasks,
-
-          AppCapability.viewAnnouncements,
-          AppCapability.viewEmergencyHotlines,
-        });
+        return const AppCapabilitySet(<AppCapability>{});
 
       case AppRole.resident:
         return const AppCapabilitySet(<AppCapability>{

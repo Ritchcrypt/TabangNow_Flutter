@@ -94,7 +94,7 @@ class _GlobalSosOverlayState extends State<GlobalSosOverlay> {
             ),
             title: const Text('Confirm Emergency SOS'),
             content: const Text(
-              'This will prepare a distress signal for TabangNow Admin and Officials. '
+              'This will prepare a distress signal for TabangNow DERU and Officials. '
               'Continue only if you need emergency assistance. Accidental or false alerts can delay responders.',
             ),
             actions: <Widget>[
@@ -178,12 +178,16 @@ class _MobileSosFormState extends State<_MobileSosForm> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _detailsController = TextEditingController();
   final TextEditingController _mobileController = TextEditingController();
+  final TextEditingController _addressController = TextEditingController();
+  Map<String, String> _emergencyTypes = <String, String>{};
+  String? _emergencyType;
 
   late final MobileSosService _service;
 
   MobileSosLocation? _location;
   String? _locationError;
   bool _locating = true;
+  bool _prefilling = true;
   bool _sending = false;
 
   @override
@@ -191,6 +195,8 @@ class _MobileSosFormState extends State<_MobileSosForm> {
     super.initState();
     _service = MobileSosService(authService: widget.authService);
     _initialize();
+    _acquireLocation();
+    _loadEmergencyTypes();
   }
 
   @override
@@ -198,11 +204,25 @@ class _MobileSosFormState extends State<_MobileSosForm> {
     _nameController.dispose();
     _detailsController.dispose();
     _mobileController.dispose();
+    _addressController.dispose();
     super.dispose();
   }
 
+  Future<void> _loadEmergencyTypes() async {
+    try {
+      final types = await _service.emergencyTypes();
+      if (mounted) {
+        setState(() => _emergencyTypes = types);
+      }
+    } catch (_) {
+      // A directory/network failure must not block a plain-text SOS.
+    }
+  }
+
   Future<void> _initialize() async {
-    final prefill = await _service.prefillIdentity();
+    final prefill = await _service.prefillIdentity().timeout(
+      const Duration(seconds: 5), onTimeout: () => <String, String>{},
+    );
 
     if (mounted) {
       final name = prefill['name']?.trim() ?? '';
@@ -217,7 +237,7 @@ class _MobileSosFormState extends State<_MobileSosForm> {
       }
     }
 
-    await _acquireLocation();
+    if (mounted) setState(() => _prefilling = false);
   }
 
   Future<void> _acquireLocation() async {
@@ -267,7 +287,7 @@ class _MobileSosFormState extends State<_MobileSosForm> {
   }
 
   Future<void> _send() async {
-    if (_sending) {
+    if (_sending || _prefilling) {
       return;
     }
 
@@ -302,6 +322,8 @@ class _MobileSosFormState extends State<_MobileSosForm> {
         emergencyDetails: _detailsController.text,
         contactNumber: _mobileController.text,
         location: location,
+        emergencyType: _emergencyType,
+        reportedAddress: _addressController.text,
       );
 
       if (!mounted) {
@@ -386,16 +408,9 @@ class _MobileSosFormState extends State<_MobileSosForm> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  'Enter your name and callback number, describe the emergency, and wait while TabangNow obtains your current GPS or last-known device location.',
-                  style: TextStyle(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    height: 1.45,
-                  ),
-                ),
-                const SizedBox(height: 22),
                 TextFormField(
                   controller: _nameController,
+                  enabled: !_sending && !_prefilling,
                   textCapitalization: TextCapitalization.words,
                   autofillHints: const <String>[AutofillHints.name],
                   textInputAction: TextInputAction.next,
@@ -425,6 +440,7 @@ class _MobileSosFormState extends State<_MobileSosForm> {
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _mobileController,
+                  enabled: !_sending && !_prefilling,
                   keyboardType: TextInputType.phone,
                   autofillHints: const <String>[AutofillHints.telephoneNumber],
                   textInputAction: TextInputAction.next,
@@ -451,23 +467,39 @@ class _MobileSosFormState extends State<_MobileSosForm> {
                   },
                 ),
                 const SizedBox(height: 16),
+                if (_emergencyTypes.isNotEmpty) ...<Widget>[
+                  DropdownButtonFormField<String>(
+                    initialValue: _emergencyType ?? '',
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Emergency type'),
+                    items: <DropdownMenuItem<String>>[
+                      const DropdownMenuItem(value: '', child: Text('Describe emergency')),
+                      ..._emergencyTypes.entries.map((entry) => DropdownMenuItem(
+                        value: entry.key,
+                        child: Text(entry.value, overflow: TextOverflow.ellipsis),
+                      )),
+                    ],
+                    onChanged: _sending ? null : (value) {
+                      setState(() => _emergencyType = value == '' ? null : value);
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 TextFormField(
                   controller: _detailsController,
-                  minLines: 4,
-                  maxLines: 7,
+                  minLines: 2,
+                  maxLines: 4,
                   textCapitalization: TextCapitalization.sentences,
                   textInputAction: TextInputAction.newline,
                   decoration: const InputDecoration(
-                    labelText: 'What is the emergency?',
-                    hintText:
-                        'Describe what happened and what help is needed...',
+                    labelText: 'Additional details (optional)',
                     alignLabelWithHint: true,
                   ),
                   validator: (value) {
                     final text = value?.trim() ?? '';
 
                     if (text.isEmpty) {
-                      return 'Describe the emergency.';
+                      return _emergencyType == null ? 'Select an emergency type or describe it.' : null;
                     }
 
                     if (text.length < 3) {
@@ -490,43 +522,25 @@ class _MobileSosFormState extends State<_MobileSosForm> {
                   onLocationSettings: _service.openLocationSettings,
                   onAppSettings: _service.openAppSettings,
                 ),
-                const SizedBox(height: 22),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFF7ED),
-                    border: Border.all(color: const Color(0xFFFED7AA)),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Icon(
-                        Icons.info_outline_rounded,
-                        color: Color(0xFFC2410C),
-                      ),
-                      SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'You already confirmed the SOS before opening this form. Press Send only when the name, callback number, and emergency details are correct.',
-                          style: TextStyle(
-                            height: 1.4,
-                            color: Color(0xFF7C2D12),
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: _addressController,
+                  enabled: !_sending,
+                  maxLength: 300,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Emergency address',
+                    hintText: 'Use the recorded pin',
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 22),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFFDC2626),
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 16),
                   ),
-                  onPressed: _sending || _locating ? null : _send,
+                  onPressed: _sending || _locating || _prefilling ? null : _send,
                   icon: _sending
                       ? const SizedBox(
                           width: 18,
@@ -612,11 +626,6 @@ class _LocationStatusCard extends StatelessWidget {
     }
 
     if (locationValue != null) {
-      final accuracy = locationValue.accuracyMeters;
-      final accuracyText = accuracy == null
-          ? 'Accuracy not reported'
-          : '±${accuracy.toStringAsFixed(1)} m';
-
       return Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
@@ -646,7 +655,7 @@ class _LocationStatusCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              '${locationValue.latitude.toStringAsFixed(6)}, ${locationValue.longitude.toStringAsFixed(6)} • $accuracyText',
+              '${locationValue.latitude.toStringAsFixed(6)}, ${locationValue.longitude.toStringAsFixed(6)}',
               style: const TextStyle(
                 color: Color(0xFF047857),
                 fontSize: 12,

@@ -1,87 +1,30 @@
 import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tabangnow_flutter/core/app_module.dart';
+import 'package:tabangnow_flutter/core/app_capabilities.dart';
+import 'package:tabangnow_flutter/core/app_role.dart';
 
 void main() {
-  test('Tanod Tasks is live in ModuleRegistry', () {
-    final registry = File('lib/core/module_registry.dart').readAsStringSync();
-
-    final start = registry.indexOf('id: AppModuleId.tanodTasks,');
-
-    expect(start, greaterThanOrEqualTo(0));
-
-    final next = registry.indexOf('AppModuleDefinition(', start + 1);
-
-    final block = registry.substring(start, next >= 0 ? next : registry.length);
-
-    expect(block, contains("defaultLabel: 'Tanod Tasks'"));
-    expect(block, contains("websiteGlyph: '📋'"));
-    expect(block, contains('mobileImplemented: true'));
-  });
-
-  test('Tanod Task assignments use the existing Code Red alert', () {
-    final source = File(
-      'lib/services/background_notification_alert_service.dart',
-    ).readAsStringSync();
-
-    final start = source.indexOf('const codeRedTypes = <String>{');
-    expect(start, greaterThanOrEqualTo(0));
-
-    final end = source.indexOf('};', start);
-    expect(end, greaterThan(start));
-
-    final codeRedTypes = source.substring(start, end);
-
-    expect(codeRedTypes, contains("'tanod_task'"));
-    expect(codeRedTypes, contains("'tanod_task_assigned'"));
-    expect(codeRedTypes, contains("'task_assigned'"));
-
-    expect(source, contains('tabangnow_notification_v4'));
-    expect(source, contains('_criticalVibrationPattern'));
-  });
-
-  test('HomeScreen connects Tanod Tasks globally', () {
-    final home = File('lib/screens/home_screen.dart').readAsStringSync();
-
-    for (final marker in <String>[
-      "import 'tanod_tasks_screen.dart';",
-      '_HomeModule.tanodTasks',
-      'AppModuleId.tanodTasks',
-      'TanodTasksScreen(',
-      'GlobalThemeButton(',
-      'GlobalNotificationBell(',
-      'scaffoldState.isDrawerOpen',
-    ]) {
-      expect(home, contains(marker), reason: 'Missing $marker');
-    }
-
-    expect(home, isNot(contains("_showPendingModule('Tanod Tasks')")));
-  });
-
-  test('Tanod Tasks screen mirrors admin/tanod workflows', () {
-    final screen = File(
+  test('retired operational alert and response task implementations are absent', () {
+    for (final path in [
+      'lib/screens/tanod_alerts_screen.dart',
+      'lib/services/tanod_alert_service.dart',
       'lib/screens/tanod_tasks_screen.dart',
-    ).readAsStringSync();
-
-    for (final marker in <String>[
-      'Create Tanod Task',
-      'My Assigned Tasks',
-      'Create Task',
-      'Accept',
-      'Decline',
-      'Close Task',
-      'Cancel Task',
-      'Tanod Responses',
-      'Accepted',
-      'Declined',
-      'Pending',
-      'Response Due',
-      'Your response is final once submitted.',
-      'AppCapability.manageTanodTasks',
-      'AppCapability.respondToTanodTasks',
-      'TabangNowTheme.of(context)',
+      'lib/services/tanod_task_service.dart',
     ]) {
-      expect(screen, contains(marker), reason: 'Missing $marker');
+      expect(File(path).existsSync(), isFalse, reason: path);
     }
+    expect(AppModuleId.values.map((id) => id.name), isNot(contains('tanodAlerts')));
+    expect(AppModuleId.values.map((id) => id.name), isNot(contains('tanodTasks')));
+    expect(AppCapability.values.map((id) => id.name), isNot(contains('manageTanodTasks')));
+    expect(AppRole.admin.label, 'DERU');
+    expect(AppRoleX.fromRaw('dao'), AppRole.official);
+    final home = File('lib/screens/home_screen.dart').readAsStringSync();
+    for (final target in ['tanodAlerts', 'tanodTasks']) {
+      expect(home, contains("case '$target':"));
+      expect(home, isNot(contains('_HomeModule.$target')));
+    }
+    final auth = File('lib/screens/auth_gate.dart').readAsStringSync();
+    expect(RegExp(r'await _ensureSupportedRole\(user\);').allMatches(auth).length, 2);
   });
 }

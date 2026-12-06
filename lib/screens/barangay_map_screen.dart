@@ -8,8 +8,6 @@ import '../services/barangay_map_service.dart';
 import '../services/incident_service.dart';
 import 'incident_detail_screen.dart';
 
-enum _MapMode { pins, heat }
-
 class BarangayMapScreen extends StatefulWidget {
   const BarangayMapScreen({
     super.key,
@@ -41,7 +39,6 @@ class _BarangayMapScreenState extends State<BarangayMapScreen> {
   };
 
   int _recordCount = 0;
-  _MapMode _mode = _MapMode.pins;
 
   @override
   void initState() {
@@ -154,50 +151,6 @@ class _BarangayMapScreenState extends State<BarangayMapScreen> {
                         offset: Offset(0, 5),
                       ),
                     ],
-                  ),
-                ),
-              ),
-            ),
-          );
-        })
-        .whereType<Marker>()
-        .toList(growable: false);
-  }
-
-  List<Marker> _heatMarkers() {
-    return _incidents
-        .map((incident) {
-          final point = _pointFor(incident);
-
-          if (point == null) {
-            return null;
-          }
-
-          final color = _hexColor(_text(incident['pin_color'], '#eab308'));
-
-          final intensity = _double(
-            incident['heat_intensity'],
-            fallback: 0.55,
-          ).clamp(0.1, 1.0).toDouble();
-
-          final size = 70.0 + (intensity * 58.0);
-
-          return Marker(
-            point: point,
-            width: size,
-            height: size,
-            child: GestureDetector(
-              onTap: () => _showIncident(incident),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: <Color>[
-                      color.withValues(alpha: 0.58 * intensity),
-                      color.withValues(alpha: 0.30 * intensity),
-                      color.withValues(alpha: 0),
-                    ],
-                    stops: const <double>[0, 0.45, 1],
                   ),
                 ),
               ),
@@ -329,7 +282,7 @@ class _BarangayMapScreenState extends State<BarangayMapScreen> {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      'Incident location pins and heatmap based on reported incidents.',
+                      'Incident location pins based on reported incidents.',
                       style: TextStyle(color: palette.textMuted),
                     ),
                   ],
@@ -405,32 +358,6 @@ class _BarangayMapScreenState extends State<BarangayMapScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    SegmentedButton<_MapMode>(
-                      showSelectedIcon: false,
-                      segments: const <ButtonSegment<_MapMode>>[
-                        ButtonSegment<_MapMode>(
-                          value: _MapMode.pins,
-                          label: Text('Pins'),
-                          icon: Icon(Icons.location_pin),
-                        ),
-                        ButtonSegment<_MapMode>(
-                          value: _MapMode.heat,
-                          label: Text('Heatmap'),
-                          icon: Icon(Icons.blur_on_rounded),
-                        ),
-                      ],
-                      selected: <_MapMode>{_mode},
-                      onSelectionChanged: (selection) {
-                        if (selection.isEmpty) {
-                          return;
-                        }
-
-                        setState(() {
-                          _mode = selection.first;
-                        });
-                      },
-                    ),
                   ],
                 ),
                 const SizedBox(height: 14),
@@ -481,10 +408,7 @@ class _BarangayMapScreenState extends State<BarangayMapScreen> {
                             userAgentPackageName:
                                 'com.example.tabangnow_flutter',
                           ),
-                          if (_mode == _MapMode.heat)
-                            MarkerLayer(markers: _heatMarkers()),
-                          if (_mode == _MapMode.pins)
-                            MarkerLayer(markers: _pinMarkers()),
+                          MarkerLayer(markers: _pinMarkers()),
                           const RichAttributionWidget(
                             attributions: <SourceAttribution>[
                               TextSourceAttribution(

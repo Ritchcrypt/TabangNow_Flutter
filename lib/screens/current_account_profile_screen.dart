@@ -8,6 +8,7 @@ import '../core/tabangnow_theme.dart';
 import '../services/auth_service.dart';
 import '../services/global_image_crop_service.dart';
 import '../services/native_push_service.dart';
+import '../services/background_notification_alert_service.dart';
 import '../services/profile_service.dart';
 import 'account_mfa_screen.dart';
 
@@ -506,6 +507,11 @@ class _CurrentAccountProfileScreenState
           ],
         ),
         actions: <Widget>[
+          TextButton(onPressed: () async {
+            Navigator.of(dialogContext).pop();
+            final result = await TabangNowNotificationAlert.previewCodeRed();
+            _showMessage(result);
+          }, child: const Text('Test Code Red')),
           if (!settings.notificationsEnabled)
             TextButton(
               onPressed: () async {

@@ -8,7 +8,6 @@ void main() {
     'lib/screens/incidents_screen.dart',
     'lib/screens/report_incident_screen.dart',
     'lib/screens/incident_detail_screen.dart',
-    'lib/screens/tanod_alerts_screen.dart',
     'lib/screens/system_branding_screen.dart',
   ];
 

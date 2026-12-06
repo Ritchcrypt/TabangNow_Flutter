@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../core/tabangnow_theme.dart';
+import '../core/incident_presentation.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:open_filex/open_filex.dart';
@@ -43,7 +44,8 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
   int? _selectedStatusId;
   int? _selectedResponderId;
   bool _assignmentChanged = false;
-  String? _selectedAgency;
+  String? _selectedSeverity;
+  final Set<String> _selectedAgencies = <String>{};
 
   String get _role =>
       widget.user['role']?.toString().trim().toLowerCase() ?? '';
@@ -75,7 +77,13 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
         _mapList(options['agencies']),
         key: 'value',
       );
-      final responders = _uniqueByIntId(_mapList(options['responders']));
+      final officialWorkflow = options['responder_type'] == 'official';
+      final responders = officialWorkflow
+          ? _uniqueByIntId(_mapList(options['responders']))
+          : <Map<String, dynamic>>[];
+      if (!officialWorkflow) {
+        permissions['can_assign'] = false;
+      }
 
       options['statuses'] = statuses;
       options['agencies'] = agencies;
@@ -88,13 +96,14 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
           .whereType<int>()
           .toSet();
 
+      final matchingStatusIds = statuses.where((status) =>
+          status['name']?.toString().toLowerCase() == incident['status']?.toString().toLowerCase()).map((status) => _toInt(status['id'])).whereType<int>();
       final safeStatusId =
           currentStatusId != null && validStatusIds.contains(currentStatusId)
           ? currentStatusId
-          : (statuses.isNotEmpty ? _toInt(statuses.first['id']) : null);
+          : (matchingStatusIds.isNotEmpty ? matchingStatusIds.first : null);
 
-      final assignedTanod = _map(incident['assigned_tanod']);
-      final currentResponderId = _toInt(assignedTanod['id']);
+      final currentResponderId = _toInt(incident['assigned_to']);
       final validResponderIds = responders
           .map((responder) => _toInt(responder['id']))
           .whereType<int>()
@@ -111,10 +120,6 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
           .where((value) => value.isNotEmpty)
           .toSet();
 
-      final firstAgency = agencies.isNotEmpty
-          ? agencies.first['value']?.toString().trim()
-          : null;
-
       if (!mounted) {
         return;
       }
@@ -127,11 +132,9 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
         _selectedStatusId = safeStatusId;
         _selectedResponderId = safeResponderId;
         _assignmentChanged = false;
+        _selectedSeverity = null;
 
-        _selectedAgency =
-            firstAgency != null && validAgencyValues.contains(firstAgency)
-            ? firstAgency
-            : null;
+        _selectedAgencies.retainAll(validAgencyValues);
 
         _loading = false;
         _error = null;
@@ -169,6 +172,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
       action: () => widget.incidentService.updateStatus(
         incidentId: widget.incidentId,
         statusId: statusId,
+        priority: _can('can_assess_severity') ? _selectedSeverity : null,
         includeAssignedTo: _can('can_assign') && _assignmentChanged,
         assignedTo: _selectedResponderId,
       ),
@@ -177,21 +181,76 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
   }
 
   Future<void> _escalate() async {
-    final agency = _selectedAgency?.trim() ?? '';
+    final agencies = _selectedAgencies.toList()..sort();
 
-    if (agency.isEmpty || _actionBusy) {
+    if (agencies.isEmpty || _actionBusy) {
       _showMessage('Select an escalation agency.');
+      return;
+    }
+    final reason = _escalationReasonController.text.trim();
+    if (reason.isEmpty || reason.length > 3000) {
+      _showMessage('Provide an escalation reason of up to 3,000 characters.');
       return;
     }
 
     await _runAction(
       action: () => widget.incidentService.escalateIncident(
         incidentId: widget.incidentId,
-        agency: agency,
-        reason: _escalationReasonController.text,
+        agencies: agencies,
+        reason: reason,
       ),
       successMessage: 'Incident escalated successfully.',
       clearAfter: () {
+        _escalationReasonController.clear();
+        _selectedAgencies.clear();
+      },
+    );
+  }
+
+  Future<void> _addAgency() async {
+    if (_actionBusy || !_can('can_manage_agencies')) {
+      return;
+    }
+    final changes = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (_) => const _AgencyAddDialog(),
+    );
+    if (!mounted || changes == null) {
+      return;
+    }
+    await _saveAgencyDirectory(changes);
+  }
+
+  Future<void> _removeAgency(String name) async {
+    if (_actionBusy || !_can('can_manage_agencies')) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove agency?'),
+        content: Text('$name will no longer be available for new escalations. Existing records will remain.'),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) {
+      return;
+    }
+    await _saveAgencyDirectory(<String, String>{'agency_action': 'remove', 'agency_name': name});
+  }
+
+  Future<void> _saveAgencyDirectory(Map<String, String> changes) async {
+    await _runAction(
+      action: () => widget.incidentService.updateEscalationAgencies(
+        incidentId: widget.incidentId,
+        changes: changes,
+      ),
+      successMessage: 'Agency directory updated.',
+      clearAfter: () {
+        _selectedAgencies.clear();
         _escalationReasonController.clear();
       },
     );
@@ -213,12 +272,11 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
     try {
       await action();
 
-      clearAfter?.call();
-
       if (!mounted) {
         return;
       }
 
+      clearAfter?.call();
       _showMessage(successMessage);
       await _load();
     } on AuthException catch (exception) {
@@ -242,7 +300,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
     final evidenceId = _toInt(evidence['id']);
 
     if (evidenceId == null) {
-      _showMessage('Evidence record is unavailable.');
+      _showMessage('Attachment record is unavailable.');
       return;
     }
 
@@ -290,7 +348,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
       }
     } catch (_) {
       if (mounted) {
-        _showMessage('Unable to open the evidence file.');
+        _showMessage('Unable to open the attachment.');
       }
     }
   }
@@ -388,14 +446,13 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
       children: <Widget>[
         _HeaderCard(
           title: incident['title']?.toString() ?? 'Untitled Incident',
-          subtitle:
-              'Detailed incident report information, reporter '
-              'details, location, evidence, and status history.',
+          subtitle: 'INC-${incident['id'] ?? widget.incidentId}',
         ),
         const SizedBox(height: 16),
+        Container(decoration: _panelDecoration(context), child: Column(children: <Widget>[
         _DetailSection(
+          integrated: true,
           title: 'Incident Summary',
-          subtitle: 'Core details submitted for this incident report.',
           child: Column(
             children: <Widget>[
               _InfoGrid(
@@ -416,7 +473,10 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
                         incident['priority']?.toString() ??
                         'Low',
                     badge: _BadgeKind.severity,
-                    rawBadgeValue: incident['priority']?.toString(),
+                    rawBadgeValue: incident['severity_needs_assessment'] == true ||
+                            incident['severity_label'] == 'Pending Assessment'
+                        ? 'pending_assessment'
+                        : incident['priority']?.toString(),
                   ),
                   _InfoItem(
                     label: 'Date Reported',
@@ -431,8 +491,9 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const Divider(height: 1),
         _DetailSection(
+          integrated: true,
           title: 'Description',
           child: Text(
             incident['description']?.toString() ?? 'No description provided.',
@@ -442,10 +503,87 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 16),
+        const Divider(height: 1),
         _DetailSection(
+          integrated: true,
+          title: 'Attachments',
+          child: evidence.isEmpty
+              ? const _EmptyPanel(
+                  icon: Icons.attach_file_rounded,
+                  title: 'No attachments uploaded',
+                  message: '',
+                )
+              : Column(
+                  children: evidence
+                      .map(
+                        (item) => _EvidenceCard(
+                          incidentService: widget.incidentService,
+                          incidentId: widget.incidentId,
+                          evidence: item,
+                          onOpen: () => _openEvidence(item),
+                        ),
+                      )
+                      .toList(),
+                ),
+        ),
+        const Divider(height: 1),
+        _DetailSection(
+          integrated: true,
+          title: 'Reporter Information',
+          child: _InfoGrid(
+            items: <_InfoItem>[
+              _InfoItem(
+                label: 'Name',
+                value: reporter['name']?.toString() ?? 'Unknown Reporter',
+              ),
+              _InfoItem(
+                label: 'Contact Number',
+                value: reporter['contact_number']?.toString() ?? '—',
+              ),
+              _InfoItem(
+                label: 'Email',
+                value: reporter['email']?.toString() ?? '—',
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        _DetailSection(
+          integrated: true,
+          title: 'Record Info',
+          child: _InfoGrid(
+            items: <_InfoItem>[
+              _InfoItem(
+                label: 'Incident ID',
+                value: 'INC-${incident['id'] ?? widget.incidentId}',
+              ),
+              _InfoItem(
+                label: 'Last Updated',
+                value: updated == null
+                    ? '—'
+                    : '${_formatLongDate(updated)} '
+                          '${_formatTime(updated)}',
+              ),
+            ],
+          ),
+        ),
+        ])),
+        const SizedBox(height: 16),
+        Container(decoration: _panelDecoration(context), child: Column(children: <Widget>[
+        if (_can('can_update')) ...<Widget>[
+          const Divider(height: 1),
+          _buildUpdateIncidentSection(),
+        ],
+        if (_can('can_escalate')) ...<Widget>[
+          const Divider(height: 1),
+          _buildEscalationSection(),
+        ],
+        const Divider(height: 1),
+        _StatusHistorySection(histories: histories, incident: incident, integrated: true),
+        const Divider(height: 1),
+        _DetailSection(
+          integrated: true,
           title: 'Location Details',
-          subtitle: 'Barangay and exact location information.',
           child: Column(
             children: <Widget>[
               _InfoGrid(
@@ -465,7 +603,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
                               '${point.longitude.toStringAsFixed(7)}',
                   ),
                   _InfoItem(
-                    label: 'Exact Address / Landmark',
+                    label: 'Address',
                     value:
                         location['address']?.toString() ??
                         incident['location_address']?.toString() ??
@@ -519,78 +657,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 16),
-        _DetailSection(
-          title: 'Evidence / Attachments',
-          subtitle: 'Uploaded photos, documents, or supporting files.',
-          child: evidence.isEmpty
-              ? const _EmptyPanel(
-                  icon: Icons.attach_file_rounded,
-                  title: 'No evidence uploaded',
-                  message: 'This incident report has no attached files.',
-                )
-              : Column(
-                  children: evidence
-                      .map(
-                        (item) => _EvidenceCard(
-                          incidentService: widget.incidentService,
-                          incidentId: widget.incidentId,
-                          evidence: item,
-                          onOpen: () => _openEvidence(item),
-                        ),
-                      )
-                      .toList(),
-                ),
-        ),
-        const SizedBox(height: 16),
-        _DetailSection(
-          title: 'Reporter Information',
-          child: _InfoGrid(
-            items: <_InfoItem>[
-              _InfoItem(
-                label: 'Name',
-                value: reporter['name']?.toString() ?? 'Unknown Reporter',
-              ),
-              _InfoItem(
-                label: 'Contact Number',
-                value: reporter['contact_number']?.toString() ?? '—',
-              ),
-              _InfoItem(
-                label: 'Email',
-                value: reporter['email']?.toString() ?? '—',
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        _DetailSection(
-          title: 'Record Info',
-          child: _InfoGrid(
-            items: <_InfoItem>[
-              _InfoItem(
-                label: 'Incident ID',
-                value: '#${incident['id'] ?? '—'}',
-              ),
-              _InfoItem(
-                label: 'Last Updated',
-                value: updated == null
-                    ? '—'
-                    : '${_formatLongDate(updated)} '
-                          '${_formatTime(updated)}',
-              ),
-            ],
-          ),
-        ),
-        if (_can('can_update')) ...<Widget>[
-          const SizedBox(height: 16),
-          _buildUpdateIncidentSection(),
-        ],
-        if (_can('can_escalate')) ...<Widget>[
-          const SizedBox(height: 16),
-          _buildEscalationSection(),
-        ],
-        const SizedBox(height: 16),
-        _StatusHistorySection(histories: histories),
+        ])),
       ],
     );
   }
@@ -607,7 +674,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
     final safeSelectedStatusId =
         _selectedStatusId != null && statusIds.contains(_selectedStatusId)
         ? _selectedStatusId
-        : (statuses.isNotEmpty ? _toInt(statuses.first['id']) : null);
+        : null;
 
     final responderIds = responders
         .map((responder) => _toInt(responder['id']))
@@ -622,6 +689,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
 
     return _DetailSection(
       title: 'Update Incident',
+      integrated: true,
       subtitle: _can('can_assign')
           ? 'Change the current status and assigned responder for this incident.'
           : 'Change the current status for this incident.',
@@ -646,7 +714,11 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
 
                   return DropdownMenuItem<int>(
                     value: id,
-                    child: Text(status['name']?.toString() ?? 'Status'),
+                    child: Text(
+                      status['name']?.toString() == 'Escalated'
+                          ? 'Keep current status (Escalated)'
+                          : status['name']?.toString() ?? 'Status',
+                    ),
                   );
                 })
                 .whereType<DropdownMenuItem<int>>()
@@ -659,6 +731,32 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
                     });
                   },
           ),
+          if (_can('can_assess_severity')) ...<Widget>[
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              key: ValueKey<String>('incident-severity-${widget.incidentId}-${_selectedSeverity ?? 'keep'}'),
+              initialValue: _selectedSeverity ?? '',
+              decoration: const InputDecoration(
+                labelText: 'Severity',
+                border: OutlineInputBorder(),
+              ),
+              items: <DropdownMenuItem<String>>[
+                const DropdownMenuItem<String>(
+                  value: '',
+                  child: Text('Keep current severity'),
+                ),
+                ..._uniqueByStringValue(
+                  _mapList(_options['severity_options']), key: 'value',
+                ).map((option) => DropdownMenuItem<String>(
+                  value: option['value'].toString(),
+                  child: Text(option['label']?.toString() ?? option['value'].toString()),
+                )),
+              ],
+              onChanged: _actionBusy ? null : (value) {
+                setState(() { _selectedSeverity = value == '' ? null : value; });
+              },
+            ),
+          ],
           if (_can('can_assign')) ...<Widget>[
             const SizedBox(height: 12),
             DropdownButtonFormField<int>(
@@ -667,7 +765,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
               ),
               initialValue: safeSelectedResponderId ?? -1,
               decoration: const InputDecoration(
-                labelText: 'Assigned Responder',
+                labelText: 'Response official',
                 border: OutlineInputBorder(),
               ),
               items: <DropdownMenuItem<int>>[
@@ -684,7 +782,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
 
                   return DropdownMenuItem<int>(
                     value: id,
-                    child: Text(responder['name']?.toString() ?? 'Tanod #$id'),
+                    child: Text(responder['name']?.toString() ?? 'Official #$id'),
                   );
                 }).whereType<DropdownMenuItem<int>>(),
               ],
@@ -719,71 +817,80 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
       key: 'value',
     );
 
-    final agencyValues = agencies
-        .map((agency) => agency['value']?.toString().trim())
-        .whereType<String>()
-        .where((value) => value.isNotEmpty)
-        .toSet();
-
-    final safeSelectedAgency =
-        _selectedAgency != null && agencyValues.contains(_selectedAgency)
-        ? _selectedAgency
-        : (agencies.isNotEmpty
-              ? agencies.first['value']?.toString().trim()
-              : null);
-
+    final presets = _map(_options['agency_reason_presets']);
+    final reasonOptions = <String, String>{
+      for (final entry in _map(_options['escalation_reason_options']).entries)
+        '${entry.key}: ${entry.value}': entry.key,
+    };
+    final selectedReason = _escalationReasonController.text.trim();
+    if (selectedReason.isNotEmpty && !reasonOptions.containsKey(selectedReason)) {
+      reasonOptions[selectedReason] = 'Selected agencies — combined reasons';
+    }
     return _DetailSection(
       title: 'Escalate Incident',
-      subtitle:
-          'Forward this incident to a higher-response agency '
-          'when barangay response is not enough.',
+      integrated: true,
       child: Column(
         children: <Widget>[
+          if (_can('can_manage_agencies'))
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton.icon(
+                onPressed: _actionBusy ? null : _addAgency,
+                icon: const Icon(Icons.add),
+                label: const Text('Add agency'),
+              ),
+            ),
+          for (final agency in agencies)
+            if ((agency['value']?.toString().trim() ?? '').isNotEmpty)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: _can('can_manage_agencies')
+                    ? IconButton(
+                        tooltip: 'Remove agency',
+                        onPressed: _actionBusy || agencies.length <= 1
+                            ? null
+                            : () => _removeAgency(agency['value'].toString().trim()),
+                        icon: const Icon(Icons.remove_circle_outline),
+                      )
+                    : null,
+                title: Text(agency['label']?.toString() ?? agency['value'].toString()),
+                value: _selectedAgencies.contains(agency['value'].toString().trim()),
+                onChanged: _actionBusy ? null : (checked) {
+                  final value = agency['value'].toString().trim();
+                  setState(() {
+                    if (checked == true) {
+                      if (_selectedAgencies.length >= 10) {
+                        return;
+                      }
+                      _selectedAgencies.add(value);
+                    } else {
+                      _selectedAgencies.remove(value);
+                    }
+                    final selected = _selectedAgencies.toList()..sort();
+                    _escalationReasonController.text = selected
+                        .map((name) => presets[name]?.toString() ?? '')
+                        .where((reason) => reason.isNotEmpty).toSet()
+                        .join('\n\n');
+                  });
+                },
+              ),
+          const SizedBox(height: 8),
           DropdownButtonFormField<String>(
-            key: ValueKey<String>(
-              'incident-agency-${widget.incidentId}-$safeSelectedAgency-${agencies.length}',
-            ),
-            initialValue: safeSelectedAgency,
-            decoration: const InputDecoration(
-              labelText: 'Agency',
-              border: OutlineInputBorder(),
-            ),
-            items: agencies
-                .map((agency) {
-                  final value = agency['value']?.toString().trim();
-
-                  if (value == null || value.isEmpty) {
-                    return null;
-                  }
-
-                  return DropdownMenuItem<String>(
-                    value: value,
-                    child: Text(agency['label']?.toString() ?? value),
-                  );
-                })
-                .whereType<DropdownMenuItem<String>>()
-                .toList(),
-            onChanged: _actionBusy
-                ? null
-                : (value) {
-                    setState(() {
-                      _selectedAgency = value;
-                    });
-                  },
+            key: ValueKey(selectedReason),
+            initialValue: selectedReason.isEmpty ? null : selectedReason,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Escalation Reason'),
+            items: reasonOptions.entries.map((entry) => DropdownMenuItem<String>(
+              value: entry.key, child: Text(entry.value, overflow: TextOverflow.ellipsis),
+            )).toList(),
+            onChanged: _actionBusy ? null : (value) {
+              setState(() => _escalationReasonController.text = value ?? '');
+            },
           ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _escalationReasonController,
-            enabled: !_actionBusy,
-            maxLength: 3000,
-            minLines: 4,
-            maxLines: 6,
-            decoration: const InputDecoration(
-              labelText: 'Escalation Reason',
-              hintText: 'Explain why this incident needs escalation...',
-              border: OutlineInputBorder(),
-            ),
-          ),
+          if (selectedReason.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Align(alignment: Alignment.centerLeft, child: Text(selectedReason)),
+          ],
           const SizedBox(height: 4),
           SizedBox(
             width: double.infinity,
@@ -791,7 +898,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
               style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xFFB91C1C),
               ),
-              onPressed: _actionBusy ? null : _escalate,
+              onPressed: _actionBusy || _selectedAgencies.isEmpty || selectedReason.isEmpty || selectedReason.length > 3000 ? null : _escalate,
               child: const Text('Escalate Incident'),
             ),
           ),
@@ -921,16 +1028,18 @@ class _DetailSection extends StatelessWidget {
     required this.title,
     required this.child,
     this.subtitle,
+    this.integrated = false,
   });
 
   final String title;
   final String? subtitle;
   final Widget child;
+  final bool integrated;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: _panelDecoration(context),
+      decoration: integrated ? null : _panelDecoration(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -1359,29 +1468,99 @@ class _EvidenceCard extends StatelessWidget {
   }
 }
 
+class _AgencyAddDialog extends StatefulWidget {
+  const _AgencyAddDialog();
+
+  @override
+  State<_AgencyAddDialog> createState() => _AgencyAddDialogState();
+}
+
+class _AgencyAddDialogState extends State<_AgencyAddDialog> {
+  final _formKey = GlobalKey<FormState>();
+  String _name = '';
+  String _title = '';
+  String _description = '';
+
+  void _submit() {
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
+    Navigator.pop(context, <String, String>{
+      'agency_action': 'add',
+      'agency_name': _name.trim(),
+      if (_title.trim().isNotEmpty) 'reason_title': _title.trim(),
+      if (_description.trim().isNotEmpty) 'reason_description': _description.trim(),
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add agency'),
+      scrollable: true,
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            TextFormField(
+              maxLength: 80,
+              decoration: const InputDecoration(labelText: 'Agency name'),
+              onChanged: (value) => _name = value,
+              validator: (value) => (value?.trim().isEmpty ?? true) ? 'Enter an agency name.' : null,
+            ),
+            TextFormField(
+              maxLength: 100,
+              decoration: const InputDecoration(labelText: 'Reason title (optional)'),
+              onChanged: (value) => _title = value,
+              validator: (value) => _description.trim().isNotEmpty && (value?.trim().isEmpty ?? true) ? 'Enter a reason title.' : null,
+            ),
+            TextFormField(
+              maxLength: 2000,
+              minLines: 2,
+              maxLines: 4,
+              decoration: const InputDecoration(labelText: 'Reason description (optional)'),
+              onChanged: (value) => _description = value,
+              validator: (value) => _title.trim().isNotEmpty && (value?.trim().isEmpty ?? true) ? 'Enter a reason description.' : null,
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: _submit, child: const Text('Save')),
+      ],
+    );
+  }
+}
+
 class _StatusHistorySection extends StatelessWidget {
-  const _StatusHistorySection({required this.histories});
+  const _StatusHistorySection({required this.histories, required this.incident, this.integrated = false});
+
+  final bool integrated;
 
   final List<Map<String, dynamic>> histories;
+  final Map<String, dynamic> incident;
 
   @override
   Widget build(BuildContext context) {
     return _DetailSection(
       title: 'Status History',
-      subtitle: 'Timeline of updates for this incident.',
-      child: histories.isEmpty
-          ? const _EmptyPanel(
-              icon: Icons.schedule_rounded,
-              title: 'No status history yet',
-              message:
-                  'Updates will appear here once this '
-                  'incident is processed.',
-            )
-          : Column(
-              children: histories
-                  .map((history) => _StatusHistoryItem(history: history))
-                  .toList(),
-            ),
+      integrated: integrated,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          _InfoGrid(items: <_InfoItem>[
+            _InfoItem(label: 'Response official', value: incidentResponseOfficial(incident)),
+            _InfoItem(label: 'Assessed severity', value: incident['severity_label']?.toString() ?? '—'),
+          ]),
+          const SizedBox(height: 14),
+          if (histories.isEmpty)
+            const _EmptyPanel(icon: Icons.schedule_rounded, title: 'No status history yet', message: 'Updates will appear here once this incident is processed.')
+          else
+            ...histories.map((history) => _StatusHistoryItem(history: history)),
+        ],
+      ),
     );
   }
 }
@@ -1415,7 +1594,9 @@ class _StatusHistoryItem extends StatelessWidget {
           Wrap(
             spacing: 8,
             runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
+              Icon(Icons.circle, size: 10, color: Theme.of(context).colorScheme.primary),
               _IncidentBadge(value: status, kind: _BadgeKind.status),
               if (changedAt != null)
                 Text(

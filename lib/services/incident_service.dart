@@ -89,6 +89,7 @@ class IncidentService {
         http.MultipartRequest('POST', Uri.parse('$baseUrl/api/v1/incidents'))
           ..headers['Accept'] = 'application/json'
           ..headers['Authorization'] = 'Bearer $token'
+          ..headers['X-TabangNow-Workflow'] = 'official-v1'
           ..fields['incident_title'] = title.trim()
           ..fields['incident_description'] = description.trim()
           ..fields['category_id'] = categoryId.toString()
@@ -149,6 +150,7 @@ class IncidentService {
     required int incidentId,
     required int statusId,
     String? remarks,
+    String? priority,
     bool includeAssignedTo = false,
     int? assignedTo,
   }) async {
@@ -157,6 +159,10 @@ class IncidentService {
     final trimmedRemarks = remarks?.trim() ?? '';
     if (trimmedRemarks.isNotEmpty) {
       body['remarks'] = trimmedRemarks;
+    }
+
+    if (priority != null && priority.trim().isNotEmpty) {
+      body['priority'] = priority.trim();
     }
 
     if (includeAssignedTo) {
@@ -174,10 +180,14 @@ class IncidentService {
 
   Future<Map<String, dynamic>> escalateIncident({
     required int incidentId,
-    required String agency,
+    String? agency,
+    List<String>? agencies,
     String? reason,
   }) async {
-    final body = <String, dynamic>{'agency': agency.trim()};
+    final body = <String, dynamic>{
+      'agencies': ?agencies,
+      if (agencies == null && agency != null) 'agency': agency.trim(),
+    };
 
     final trimmedReason = reason?.trim() ?? '';
     if (trimmedReason.isNotEmpty) {
@@ -189,6 +199,19 @@ class IncidentService {
         Uri.parse('$baseUrl/api/v1/incidents/$incidentId/escalate'),
         headers: await _jsonHeaders(),
         body: jsonEncode(body),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> updateEscalationAgencies({
+    required int incidentId,
+    required Map<String, String> changes,
+  }) async {
+    return _authorizedJsonRequest(
+      () async => _client.post(
+        Uri.parse('$baseUrl/api/v1/incidents/$incidentId/escalation-agencies'),
+        headers: await _jsonHeaders(),
+        body: jsonEncode(changes),
       ),
     );
   }
@@ -270,6 +293,7 @@ class IncidentService {
     return <String, String>{
       'Accept': 'application/json',
       'Authorization': 'Bearer $token',
+      'X-TabangNow-Workflow': 'official-v1',
     };
   }
 

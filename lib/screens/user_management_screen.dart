@@ -290,7 +290,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                           ...roles.map(
                             (option) => DropdownMenuItem<String>(
                               value: _text(option['value'], ''),
-                              child: Text(_text(option['label'], 'Role')),
+                              child: Text(AppRoleX.fromRaw(option['value']).label),
                             ),
                           ),
                         ],
@@ -575,7 +575,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      'Manage admin, official, tanod, and resident accounts.',
+                      'Manage DERU, official, and resident accounts.',
                       style: TextStyle(color: palette.textMuted),
                     ),
                   ],
@@ -661,7 +661,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                       runSpacing: 6,
                       children: <Widget>[
                         if (_role != 'all')
-                          _FilterChip(label: 'Role: ${_pretty(_role)}'),
+                          _FilterChip(label: 'Role: ${AppRoleX.fromRaw(_role).label}'),
                         if (_status != 'all')
                           _FilterChip(label: 'Presence: ${_pretty(_status)}'),
                         if (_date != 'all')
@@ -878,7 +878,7 @@ class _UserCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        '${_text(user['role_label'], 'User')} account',
+                        '${AppRoleX.fromRaw(user['role']).label} account',
                         style: TextStyle(
                           color: palette.textMuted,
                           fontSize: 11,
@@ -909,7 +909,7 @@ class _UserCard extends StatelessWidget {
             const SizedBox(height: 12),
             Row(
               children: <Widget>[
-                _RoleBadge(label: _text(user['role_label'], 'User')),
+                _RoleBadge(label: AppRoleX.fromRaw(user['role']).label),
                 const Spacer(),
                 Text(
                   _text(user['joined_date'], '—'),

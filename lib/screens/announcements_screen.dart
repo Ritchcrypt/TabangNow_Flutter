@@ -6,6 +6,8 @@ import '../core/tabangnow_theme.dart';
 import '../services/announcement_service.dart';
 import '../services/auth_service.dart';
 import 'announcement_create_screen.dart';
+import 'announcement_edit_screen.dart';
+import '../widgets/announcement_photo.dart';
 
 class AnnouncementsScreen extends StatefulWidget {
   const AnnouncementsScreen({
@@ -33,6 +35,11 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
   List<Map<String, dynamic>> _priorities = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _audiences = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _barangays = <Map<String, dynamic>>[];
+
+  List<Map<String, dynamic>> _presets = <Map<String, dynamic>>[];
+  bool _canManagePresets = false;
+  bool _canEdit = false;
+  bool _canAttachPhoto = false;
 
   int _currentPage = 1;
   int _lastPage = 1;
@@ -94,6 +101,11 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
         _priorities = _mapList(options['priorities']);
 
         _audiences = _mapList(options['audiences']);
+        _presets = _mapList(options['presets']);
+        _canManagePresets = options['can_manage_presets'] == true;
+        final permissions = _map(response['permissions']);
+        _canEdit = _role == AppRole.admin && permissions['can_edit'] == true;
+        _canAttachPhoto = _role == AppRole.admin && permissions['can_attach_photo'] == true;
 
         final optionBarangays = _mapList(options['barangays']);
 
@@ -166,44 +178,24 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
           priorities: _priorities,
           audiences: _audiences,
           barangays: barangays,
+          presets: _presets,
+          canManagePresets: _canManagePresets,
+          canAttachPhoto: _canAttachPhoto,
         ),
       ),
     );
 
-    if (message == null || !mounted) {
-      return;
-    }
-
-    _show(message);
+    if (!mounted) return;
+    if (message != null) _show(message);
     await _load();
   }
 
-  Future<void> _toggle(Map<String, dynamic> announcement) async {
-    if (!_canManage) {
-      return;
-    }
-
-    final id = _int(announcement['id']);
-
-    if (id <= 0) {
-      return;
-    }
-
-    try {
-      final response = await _service.toggle(id);
-
-      if (!mounted) {
-        return;
-      }
-
-      _show(response['message']?.toString() ?? 'Announcement updated.');
-
-      await _load();
-    } catch (exception) {
-      if (mounted) {
-        _show(exception.toString().replaceFirst('AuthException: ', ''));
-      }
-    }
+  Future<void> _openEdit(Map<String, dynamic> announcement) async {
+    if (!_canEdit) return;
+    final message = await Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => AnnouncementEditScreen(service: _service, announcement: announcement)));
+    if (!mounted || message == null) return;
+    _show(message);
+    await _load();
   }
 
   Future<void> _delete(Map<String, dynamic> announcement) async {
@@ -297,7 +289,9 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
               _AnnouncementCard(
                 announcement: _announcements[index],
                 canManage: _canManage,
-                onToggle: () => _toggle(_announcements[index]),
+                canEdit: _canEdit,
+                service: _service,
+                onEdit: () => _openEdit(_announcements[index]),
                 onDelete: () => _delete(_announcements[index]),
               ),
               if (index != _announcements.length - 1)
@@ -368,11 +362,6 @@ class _Header extends StatelessWidget {
               fontWeight: FontWeight.w900,
             ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            'Advisories and emergency notifications',
-            style: TextStyle(color: palette.textMuted),
-          ),
           if (canManage) ...<Widget>[
             const SizedBox(height: 16),
             SizedBox(
@@ -394,14 +383,18 @@ class _AnnouncementCard extends StatelessWidget {
   const _AnnouncementCard({
     required this.announcement,
     required this.canManage,
-    required this.onToggle,
     required this.onDelete,
+    required this.canEdit,
+    required this.service,
+    required this.onEdit,
   });
 
   final Map<String, dynamic> announcement;
   final bool canManage;
-  final VoidCallback onToggle;
   final VoidCallback onDelete;
+  final bool canEdit;
+  final AnnouncementService service;
+  final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -416,6 +409,8 @@ class _AnnouncementCard extends StatelessWidget {
     final weather = announcement['show_in_weather_feed'] == true;
 
     final poster = _map(announcement['poster']);
+    final photoRevision = announcement['photo_revision']?.toString();
+    final photoId = int.tryParse(announcement['id'].toString());
 
     final categoryColors = _categoryColors(palette, category);
 
@@ -462,75 +457,26 @@ class _AnnouncementCard extends StatelessWidget {
                   ),
                 ),
               ),
-              if (canManage)
-                PopupMenuButton<String>(
-                  tooltip: 'Announcement actions',
-                  onSelected: (action) {
-                    if (action == 'toggle') {
-                      onToggle();
-                    }
-
-                    if (action == 'delete') {
-                      onDelete();
-                    }
-                  },
-                  itemBuilder: (context) => <PopupMenuEntry<String>>[
-                    PopupMenuItem<String>(
-                      value: 'toggle',
-                      child: Row(
-                        children: <Widget>[
-                          Icon(
-                            active
-                                ? Icons.visibility_off_rounded
-                                : Icons.visibility_rounded,
-                          ),
-                          const SizedBox(width: 10),
-                          Text(active ? 'Deactivate' : 'Activate'),
-                        ],
-                      ),
-                    ),
-                    const PopupMenuDivider(),
-                    const PopupMenuItem<String>(
-                      value: 'delete',
-                      child: Row(
-                        children: <Widget>[
-                          Icon(
-                            Icons.delete_outline_rounded,
-                            color: Color(0xFFDC2626),
-                          ),
-                          SizedBox(width: 10),
-                          Text(
-                            'Delete',
-                            style: TextStyle(color: Color(0xFFDC2626)),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
             ],
           ),
+          if (canManage) ...[
+            const SizedBox(height: 8),
+            Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 8, children: [
+              if (canEdit) IconButton.filledTonal(tooltip: 'Edit published announcement', onPressed: onEdit, icon: const Icon(Icons.edit_outlined)),
+              IconButton.filledTonal(tooltip: 'Delete announcement', onPressed: onDelete, icon: const Icon(Icons.delete_outline_rounded), color: const Color(0xFFB91C1C)),
+            ]),
+          ],
           const SizedBox(height: 13),
           Wrap(
             spacing: 7,
             runSpacing: 7,
             children: <Widget>[
-              _Badge(
-                label: _text(
-                  announcement['category_label'],
-                  _capitalize(category),
+              if (!calamity && (category == 'calamity' || category == 'emergency' || priority == 'emergency' || priority == 'urgent'))
+                _Badge(
+                  label: category == 'calamity' ? 'Calamity' : (category == 'emergency' || priority == 'emergency' ? 'Emergency' : 'Urgent'),
+                  background: priorityColors.$1,
+                  foreground: priorityColors.$2,
                 ),
-                background: categoryColors.$1,
-                foreground: categoryColors.$2,
-              ),
-              _Badge(
-                label: _text(
-                  announcement['priority_label'],
-                  _capitalize(priority),
-                ),
-                background: priorityColors.$1,
-                foreground: priorityColors.$2,
-              ),
               if (weather)
                 _Badge(
                   label: 'Weather Feed',
@@ -560,6 +506,10 @@ class _AnnouncementCard extends StatelessWidget {
             _text(announcement['content'], ''),
             style: TextStyle(color: palette.textSoft, height: 1.55),
           ),
+          if (photoId != null && photoRevision != null && photoRevision.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            AnnouncementPhoto(key: ValueKey('$photoId:$photoRevision'), service: service, id: photoId, revision: photoRevision),
+          ],
           const SizedBox(height: 14),
           Wrap(
             spacing: 6,
@@ -739,13 +689,6 @@ String _text(Object? value, String fallback) {
   return text.isEmpty ? fallback : text;
 }
 
-String _capitalize(String value) {
-  if (value.isEmpty) {
-    return value;
-  }
-
-  return '${value[0].toUpperCase()}${value.substring(1).replaceAll('_', ' ')}';
-}
 
 String _categoryIcon(String category) {
   return switch (category) {

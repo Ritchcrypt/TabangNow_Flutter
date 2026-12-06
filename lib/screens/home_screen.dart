@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../core/module_order.dart';
 
 import '../core/tabangnow_theme.dart';
 import '../widgets/global_theme_button.dart';
@@ -27,7 +29,6 @@ import 'distress_signal_detail_screen.dart';
 import 'distress_signal_screen.dart';
 import 'incident_detail_screen.dart';
 import 'incidents_screen.dart' as incident_ui;
-import 'tanod_alerts_screen.dart';
 import 'announcements_screen.dart';
 import 'emergency_hotlines_screen.dart';
 import 'barangay_map_screen.dart';
@@ -38,9 +39,11 @@ import 'activity_logs_screen.dart';
 import 'current_account_profile_screen.dart';
 import 'resident_complaint_detail_screen.dart';
 import 'resident_complaints_screen.dart';
-import 'tanod_roster_screen.dart';
-import 'tanod_tasks_screen.dart';
+import 'official_roster_screen.dart';
 import 'system_branding_screen.dart';
+import '../widgets/staff_chat_button.dart';
+import '../services/staff_chat_service.dart';
+import 'staff_chat_screen.dart';
 
 const String _tabangNowWebsiteLogoBase64 =
     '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';
@@ -51,9 +54,7 @@ enum _HomeModule {
   dashboard,
   incidents,
   distressSignal,
-  tanodAlerts,
-  tanodRoster,
-  tanodTasks,
+  officialRoster,
   announcements,
   hotlines,
   residentComplaints,
@@ -104,9 +105,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ? const Color(0xFFDBEAFE)
       : Color.alphaBlend(Colors.white.withValues(alpha: 0.84), _navy);
 
-  Color get _drawerDividerColor => _usesDefaultAccent
-      ? const Color(0xFF1E3A8A)
-      : _activeBlue.withValues(alpha: 0.45);
 
   Color get _contentBackground => Theme.of(context).scaffoldBackgroundColor;
 
@@ -117,8 +115,73 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String _systemName = 'TabangNow';
   String _systemSubtitle = 'Dao, Capiz';
   Uint8List? _systemLogoBytes;
+  Uint8List? _sidebarBytes;
+  String? _sidebarVersion;
+  bool _brandingBusy = false;
 
   _HomeModule _selectedModule = _HomeModule.dashboard;
+  final _moduleOrderStorage = const FlutterSecureStorage();
+  List<String> _moduleOrder = const [];
+  String? get _moduleOrderKey {
+    final id = int.tryParse(widget.user['id']?.toString() ?? '');
+    return id == null || id <= 0 ? null : 'tn_module_order_${id}_${_appRole.name}';
+  }
+
+  Future<void> _loadModuleOrder() async {
+    final key = _moduleOrderKey;
+    if (key == null) return;
+    try {
+      final raw = await _moduleOrderStorage.read(key: key);
+      if (!mounted || key != _moduleOrderKey || raw == null) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is List) setState(() => _moduleOrder = decoded.whereType<String>().toList());
+    } catch (_) { /* A missing preference must never block navigation. */ }
+  }
+
+  Future<void> _reorderModules() async {
+    final key = _moduleOrderKey;
+    final items = _navigationItemsForRole();
+    final ids = items.map((item) => item.module!.name).toList();
+    final labels = {for (final item in items) item.module!.name: item.label};
+    final saved = await showDialog<List<String>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(builder: (context, setDialogState) => AlertDialog(
+        title: const Text('Edit modules'),
+        content: SizedBox(width: 360, height: 320,
+          child: ReorderableListView.builder(
+            buildDefaultDragHandles: false,
+            itemCount: ids.length,
+            onReorderItem: (oldIndex, newIndex) => setDialogState(() {
+              ids.insert(newIndex, ids.removeAt(oldIndex));
+            }),
+            itemBuilder: (context, index) => ListTile(
+              key: ValueKey(ids[index]),
+              title: Text(labels[ids[index]]!),
+              trailing: ReorderableDragStartListener(index: index,
+                child: const Icon(Icons.drag_handle)),
+            ),
+          )),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.of(dialogContext).pop(List<String>.of(ids)),
+            child: const Text('Done editing')),
+        ],
+      )),
+    );
+    if (!mounted || key != _moduleOrderKey || saved == null) return;
+    setState(() => _moduleOrder = saved);
+    if (key == null) return;
+    try {
+      await _moduleOrderStorage.write(key: key, value: jsonEncode(saved));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Module order could not be saved on this device.')),
+        );
+      }
+    }
+  }
+
 
   bool _dashboardLoading = true;
   bool _loggingOut = false;
@@ -132,7 +195,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Map<String, dynamic> _dashboard = <String, dynamic>{};
 
   final Key _incidentsKey = UniqueKey();
-  Key _tanodAlertsKey = UniqueKey();
 
   String get _role =>
       (widget.user['role']?.toString() ?? '').trim().toLowerCase();
@@ -152,12 +214,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       NativePushService.instance.syncForAuthenticatedUser(_authService),
     );
     _loadInitialData();
+    unawaited(_loadModuleOrder());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _startPresenceHeartbeat();
+      unawaited(_loadBranding());
       return;
     }
 
@@ -194,6 +258,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _loadBranding() async {
+    if (_brandingBusy) return;
+    _brandingBusy = true;
     try {
       final response = await _brandingService.branding();
       final rawData = response['data'];
@@ -210,11 +276,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
       }
 
-      if (!mounted) {
-        return;
+      final version = data['sidebar_background_version']?.toString();
+      var sidebar = _sidebarBytes;
+      var loadedVersion = _sidebarVersion;
+      if (version == null || version.isEmpty) {
+        sidebar = null;
+        loadedVersion = null;
+      } else if (version != _sidebarVersion || sidebar == null) {
+        try {
+          sidebar = await _brandingService.sidebarBytes(version);
+          loadedVersion = version;
+        } catch (_) { /* Keep the last usable artwork on a transient failure. */ }
       }
-
+      if (!mounted) return;
       setState(() {
+        _sidebarBytes = sidebar;
+        _sidebarVersion = loadedVersion;
         final name = data['system_name']?.toString().trim() ?? '';
         final subtitle = data['system_subtitle']?.toString().trim() ?? '';
 
@@ -222,7 +299,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _systemSubtitle = subtitle.isEmpty ? 'Dao, Capiz' : subtitle;
         _systemLogoBytes = logoBytes;
       });
-    } catch (_) {}
+    } catch (_) {} finally { _brandingBusy = false; }
   }
 
   Future<void> _openSystemBranding() async {
@@ -230,17 +307,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       return;
     }
 
-    Navigator.of(context).pop();
+    if (_scaffoldKey.currentState?.isDrawerOpen == true) {
+      Navigator.of(context).pop();
+    }
 
-    final changed = await Navigator.of(context).push<bool>(
+    await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => SystemBrandingScreen(authService: _authService),
       ),
     );
 
-    if (changed == true) {
-      await _loadBranding();
-    }
+    if (mounted) await _loadBranding();
   }
 
   Future<void> _loadDashboard() async {
@@ -351,34 +428,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _openTanodAlertRelated(String target, int? sourceId) async {
-    if (target == 'incident' && sourceId != null) {
-      final incidentService = IncidentService(authService: _authService);
-
-      await Navigator.of(context).push<bool>(
-        MaterialPageRoute<bool>(
-          builder: (_) => IncidentDetailScreen(
-            incidentService: incidentService,
-            incidentId: sourceId,
-            user: widget.user,
-          ),
-        ),
-      );
-
-      if (mounted) {
-        setState(() {
-          _tanodAlertsKey = UniqueKey();
-        });
-      }
-
-      return;
-    }
-
-    if (target == 'announcements') {
-      _selectModule(_HomeModule.announcements);
-    }
-  }
-
   void _showPendingModule(String label) {
     Navigator.of(context).pop();
 
@@ -445,6 +494,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _openGlobalNotification(NotificationOpenTarget target) async {
     switch (target.module) {
+      case 'staffChat':
+        if (_appRole == AppRole.admin || _appRole == AppRole.official) {
+          await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+            builder: (_) => StaffChatScreen(
+              service: StaffChatService(authService: _authService),
+              initialPeerId: target.sourceId,
+            ),
+          ));
+          return;
+        }
+        break;
       case 'dashboard':
         _selectModule(_HomeModule.dashboard);
         return;
@@ -479,6 +539,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 builder: (_) => DistressSignalDetailScreen(
                   authService: _authService,
                   alertId: target.sourceId!,
+                  residentView: _appRole == AppRole.resident,
                 ),
               ),
             );
@@ -493,12 +554,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         break;
 
       case 'tanodAlerts':
-        if (ModuleRegistry.canAccess(_appRole, AppModuleId.tanodAlerts)) {
-          _selectModule(_HomeModule.tanodAlerts);
-          return;
-        }
-
-        break;
+        // Historical notification target; its module is retired.
+        _selectModule(_HomeModule.dashboard);
+        return;
 
       case 'caseManagement':
         // Case Management is retired from the mobile shell.
@@ -512,12 +570,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         return;
 
       case 'tanodTasks':
-        if (ModuleRegistry.canAccess(_appRole, AppModuleId.tanodTasks)) {
-          _selectModule(_HomeModule.tanodTasks);
-          return;
-        }
-
-        break;
+        // Historical notification target; its module is retired.
+        _selectModule(_HomeModule.dashboard);
+        return;
 
       case 'residentComplaints':
         if (ModuleRegistry.canAccess(
@@ -592,6 +647,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       key: _scaffoldKey,
       backgroundColor: _contentBackground,
       drawer: _buildDrawer(),
+      onDrawerChanged: (open) { if (open) unawaited(_loadBranding()); },
       appBar: AppBar(
         toolbarHeight: 64,
         backgroundColor: theme.colorScheme.surface,
@@ -601,9 +657,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         scrolledUnderElevation: 0,
         shadowColor: Colors.black12,
         shape: Border(bottom: BorderSide(color: theme.dividerColor)),
-        leadingWidth: 72,
+        leadingWidth: 52,
         leading: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          padding: const EdgeInsets.fromLTRB(6, 12, 6, 12),
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: theme.colorScheme.surface,
@@ -615,7 +671,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               padding: EdgeInsets.zero,
               onPressed: () => _scaffoldKey.currentState?.openDrawer(),
               icon: Icon(
-                Icons.menu_rounded,
+                Icons.chevron_right_rounded,
                 size: 24,
                 color: theme.colorScheme.onSurface,
               ),
@@ -626,14 +682,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         titleSpacing: 0,
         actions: <Widget>[
           const SosFlipCoinButton(size: 42),
-          const SizedBox(width: 8),
+          SizedBox(width: MediaQuery.sizeOf(context).width >= 360 ? 8 : 4),
           GlobalThemeButton(user: widget.user, authService: _authService),
-          const SizedBox(width: 8),
+          SizedBox(width: MediaQuery.sizeOf(context).width >= 360 ? 8 : 4),
+          if (_role == 'admin' || _role == 'official' || _role == 'dao') ...[
+            StaffChatButton(key: ValueKey(widget.user['id']), authService: _authService),
+            SizedBox(width: MediaQuery.sizeOf(context).width >= 360 ? 8 : 4),
+          ],
           GlobalNotificationBell(
             authService: _authService,
             onOpen: _openGlobalNotification,
           ),
-          const SizedBox(width: 16),
+          SizedBox(width: MediaQuery.sizeOf(context).width >= 360 ? 8 : 4),
+          GlobalAccountFooter(
+              key: ValueKey<int>(_profileRevision),
+              user: widget.user,
+              authService: _authService,
+              roleLabel: _roleLabel(_role),
+              initials: _initials(_userName),
+              onProfile: _openAccountProfile,
+              onSessionAction: _logout,
+              sessionActionLabel: 'Log out',
+              sessionActionBusy: _loggingOut,
+            ),
+          const SizedBox(width: 8),
         ],
       ),
       body: SafeArea(top: false, child: _buildSelectedModule()),
@@ -657,19 +729,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           authService: _authService,
           user: widget.user,
         );
-      case _HomeModule.tanodAlerts:
-        return KeyedSubtree(
-          key: _tanodAlertsKey,
-          child: TanodAlertsScreen(
-            authService: _authService,
-            user: widget.user,
-            onOpenRelated: _openTanodAlertRelated,
-          ),
+      case _HomeModule.officialRoster:
+        return OfficialRosterScreen(
+          authService: _authService,
+          user: widget.user,
+          onOpenIncidents: () => _selectModule(_HomeModule.incidents),
+          onOpenDistress: () => _selectModule(_HomeModule.distressSignal),
         );
-      case _HomeModule.tanodRoster:
-        return TanodRosterScreen(authService: _authService, user: widget.user);
-      case _HomeModule.tanodTasks:
-        return TanodTasksScreen(authService: _authService, user: widget.user);
       case _HomeModule.residentComplaints:
         return ResidentComplaintsScreen(
           authService: _authService,
@@ -794,9 +860,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       width: 288,
       backgroundColor: _navy,
       shape: const RoundedRectangleBorder(),
-      child: SafeArea(
+      child: Stack(fit: StackFit.expand, children: <Widget>[
+        if (_sidebarBytes != null) ...<Widget>[
+          Image.memory(_sidebarBytes!, fit: BoxFit.cover, gaplessPlayback: true,
+            errorBuilder: (_, _, _) => const SizedBox.shrink()),
+          const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+            begin: Alignment.topCenter, end: Alignment.bottomCenter,
+            colors: [Color(0xA6080F22), Color(0xD1080F22)],
+          ))),
+        ],
+        SafeArea(
         child: Column(
           children: <Widget>[
+            Align(alignment: Alignment.centerRight, child: IconButton(
+              tooltip: 'Close menu', color: _drawerInactiveColor,
+              icon: const Icon(Icons.chevron_left_rounded),
+              onPressed: () => Navigator.of(context).pop(),
+            )),
             _buildBrandHeader(),
             Expanded(
               child: ListView.separated(
@@ -861,21 +941,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 },
               ),
             ),
-            Divider(height: 1, color: _drawerDividerColor),
-            GlobalAccountFooter(
-              key: ValueKey<int>(_profileRevision),
-              user: widget.user,
-              authService: _authService,
-              roleLabel: _roleLabel(_role),
-              initials: _initials(_userName),
-              onProfile: _openAccountProfile,
-              onSessionAction: _logout,
-              sessionActionLabel: 'Log out',
-              sessionActionBusy: _loggingOut,
+
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: Center(child: TextButton.icon(
+                onPressed: items.length > 1 ? _reorderModules : null,
+                style: TextButton.styleFrom(foregroundColor: _drawerInactiveColor),
+                icon: const Icon(Icons.edit_outlined, size: 15),
+                label: const Text('Edit modules'),
+              )),
             ),
           ],
         ),
-      ),
+        ),
+      ]),
     );
   }
 
@@ -883,9 +962,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     AppModuleId.dashboard => _HomeModule.dashboard,
     AppModuleId.incidents => _HomeModule.incidents,
     AppModuleId.distressSignal => _HomeModule.distressSignal,
-    AppModuleId.tanodAlerts => _HomeModule.tanodAlerts,
-    AppModuleId.tanodRoster => _HomeModule.tanodRoster,
-    AppModuleId.tanodTasks => _HomeModule.tanodTasks,
+    AppModuleId.officialRoster => _HomeModule.officialRoster,
     AppModuleId.announcements => _HomeModule.announcements,
     AppModuleId.emergencyHotlines => _HomeModule.hotlines,
     AppModuleId.residentComplaints => _HomeModule.residentComplaints,
@@ -900,9 +977,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _HomeModule.dashboard => AppModuleId.dashboard,
     _HomeModule.incidents => AppModuleId.incidents,
     _HomeModule.distressSignal => AppModuleId.distressSignal,
-    _HomeModule.tanodAlerts => AppModuleId.tanodAlerts,
-    _HomeModule.tanodRoster => AppModuleId.tanodRoster,
-    _HomeModule.tanodTasks => AppModuleId.tanodTasks,
+    _HomeModule.officialRoster => AppModuleId.officialRoster,
     _HomeModule.announcements => AppModuleId.announcements,
     _HomeModule.hotlines => AppModuleId.emergencyHotlines,
     _HomeModule.residentComplaints => AppModuleId.residentComplaints,
@@ -914,7 +989,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<_NavItem> _navigationItemsForRole() {
     final definitions = ModuleRegistry.forRole(_appRole);
 
-    return definitions
+    final items = definitions
         .map((definition) {
           final homeModule = _homeModuleFor(definition.id);
 
@@ -928,7 +1003,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             pending: !connected,
           );
         })
+        .where((item) => item.module != null)
         .toList(growable: false);
+    final byId = {for (final item in items) item.module!.name: item};
+    return reconcileModuleOrder(byId.keys, _moduleOrder)
+        .map((id) => byId[id]!).toList(growable: false);
   }
 
   Widget _buildDashboard() {
@@ -963,28 +1042,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             isAdmin: _role == 'admin',
           ),
           const SizedBox(height: 20),
-          if (isAdminOrOfficial)
-            _DashboardTitleBlock(
-              title: _role == 'admin'
-                  ? 'Admin Dashboard'
-                  : 'Official Dashboard',
-              subtitle: 'Dao, Capiz \u2014 Community Safety Overview',
-            )
-          else if (_role == 'tanod')
-            const _DashboardHeroCard(
-              eyebrow: 'TANOD DASHBOARD',
-              title: 'Tanod Operations Overview',
-              subtitle:
-                  'Monitor your assigned incidents, task response status, and barangay field conditions in one place.',
-            )
-          else
-            const _DashboardHeroCard(
-              eyebrow: 'RESIDENT DASHBOARD',
-              title: 'My Incident Report Overview',
-              subtitle:
-                  'Track the status of your submitted incident reports and monitor local weather or disaster advisories.',
-            ),
-          const SizedBox(height: 20),
+          if (!isAdminOrOfficial) ...<Widget>[
+            const _DashboardHeroCard(),
+            const SizedBox(height: 16),
+          ],
           LayoutBuilder(
             builder: (context, constraints) {
               final twoColumns = constraints.maxWidth >= 340;
@@ -1001,7 +1062,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         width: cardWidth,
                         child: _SummaryCard(
                           metric: metric,
-                          onTap: () => _openDashboardMetric(metric),
+                          onTap: (_role == 'official' || _role == 'dao') && metric.label == 'Officials On Duty'
+                              ? null : () => _openDashboardMetric(metric),
                         ),
                       ),
                     )
@@ -1015,8 +1077,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             const SizedBox(height: 22),
             _RecentActivityPanel(
               incidents: recent,
-              showCategory: _role == 'tanod',
               onOpenIncidents: () => _selectModule(_HomeModule.incidents),
+              onOpenIncident: _openRecentIncident,
             ),
           ],
         ],
@@ -1024,11 +1086,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _openRecentIncident(int id) async {
+    if (id <= 0 || !ModuleRegistry.canAccess(_appRole, AppModuleId.incidents)) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+      builder: (_) => IncidentDetailScreen(
+        incidentService: IncidentService(authService: _authService),
+        incidentId: id, user: widget.user,
+      ),
+    ));
+    if (mounted) await _loadDashboard();
+  }
+
   void _openDashboardMetric(_DashboardMetric metric) {
     switch (_role) {
       case 'admin':
-        if (metric.label == 'Tanod On Duty') {
-          _selectModule(_HomeModule.tanodRoster);
+        if (metric.label == 'Officials On Duty') {
+          _selectModule(_HomeModule.userManagement);
           return;
         }
 
@@ -1037,21 +1110,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
       case 'official':
       case 'dao':
-        if (metric.label == 'Tanod On Duty') {
-          _selectModule(_HomeModule.tanodRoster);
+        if (metric.label == 'Officials On Duty') {
+          _selectModule(_HomeModule.officialRoster);
           return;
         }
 
         _selectModule(_HomeModule.incidents);
-        return;
-
-      case 'tanod':
-        if (metric.label == 'Assigned Incidents') {
-          _selectModule(_HomeModule.incidents);
-          return;
-        }
-
-        _selectModule(_HomeModule.tanodTasks);
         return;
 
       case 'resident':
@@ -1084,7 +1148,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             border: const Color(0xFFFCD34D),
           ),
           _DashboardMetric(
-            label: 'Critical',
+            label: 'Active Critical Incidents',
             value: value('critical_incidents'),
             icon: Icons.warning_amber_rounded,
             accent: const Color(0xFFDC2626),
@@ -1092,7 +1156,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             border: const Color(0xFFFCA5A5),
           ),
           _DashboardMetric(
-            label: 'Resolved',
+            label: 'Resolved Incidents',
             value: value('resolved_incidents'),
             icon: Icons.check_circle_rounded,
             accent: const Color(0xFF059669),
@@ -1100,8 +1164,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             border: const Color(0xFF6EE7B7),
           ),
           _DashboardMetric(
-            label: 'Tanod On Duty',
-            value: value('tanod_on_duty'),
+            label: 'Officials On Duty',
+            value: summary['officials_on_duty']?.toString() ?? '—',
             icon: Icons.groups_rounded,
             accent: const Color(0xFF4338CA),
             background: TabangNowTheme.of(context).surface,
@@ -1111,7 +1175,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
       case 'official':
       case 'dao':
-        final activeIncidents = summary['active_incidents'] ?? 0;
+        final activeIncidents = (int.tryParse(value('active_incidents')) ?? 0) +
+            (int.tryParse(value('pending_incidents')) ?? 0);
         final resolvedIncidents = summary['resolved_incidents'] ?? 0;
 
         return <_DashboardMetric>[
@@ -1132,7 +1197,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             border: const Color(0xFFFCD34D),
           ),
           _DashboardMetric(
-            label: 'Critical',
+            label: 'Active Critical Incidents',
             value: value('critical_incidents'),
             icon: Icons.warning_amber_rounded,
             accent: const Color(0xFFDC2626),
@@ -1140,7 +1205,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             border: const Color(0xFFFCA5A5),
           ),
           _DashboardMetric(
-            label: 'Resolved',
+            label: 'Resolved Incidents',
             value: resolvedIncidents.toString(),
             icon: Icons.check_circle_rounded,
             accent: const Color(0xFF059669),
@@ -1148,52 +1213,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             border: const Color(0xFF6EE7B7),
           ),
           _DashboardMetric(
-            label: 'Tanod On Duty',
-            value: value('tanod_on_duty'),
+            label: 'Officials On Duty',
+            value: summary['officials_on_duty']?.toString() ?? '—',
             icon: Icons.groups_rounded,
             accent: const Color(0xFF4338CA),
             background: TabangNowTheme.of(context).surface,
             border: const Color(0xFFC4B5FD),
-          ),
-        ];
-
-      case 'tanod':
-        return <_DashboardMetric>[
-          _DashboardMetric(
-            label: 'Assigned Incidents',
-            value: value('assigned_incidents'),
-            subtitle: 'Incidents currently assigned to you',
-            icon: Icons.description_rounded,
-            accent: TabangNowTheme.of(context).accent,
-            background: TabangNowTheme.of(context).accentSoft,
-            border: TabangNowTheme.of(context).ring,
-          ),
-          _DashboardMetric(
-            label: 'Pending Tasks',
-            value: value('open_tasks'),
-            subtitle: 'Tasks waiting for your response',
-            icon: Icons.schedule_rounded,
-            accent: const Color(0xFFA16207),
-            background: const Color(0xFFFEFCE8),
-            border: const Color(0xFFFEF08A),
-          ),
-          _DashboardMetric(
-            label: 'Accepted Tasks',
-            value: value('accepted_tasks'),
-            subtitle: 'Tasks you accepted for action',
-            icon: Icons.check_circle_rounded,
-            accent: const Color(0xFF047857),
-            background: const Color(0xFFECFDF5),
-            border: const Color(0xFFA7F3D0),
-          ),
-          _DashboardMetric(
-            label: 'Declined Tasks',
-            value: value('declined_tasks'),
-            subtitle: 'Tasks you declined or rejected',
-            icon: Icons.cancel_rounded,
-            accent: const Color(0xFFB91C1C),
-            background: const Color(0xFFFEF2F2),
-            border: const Color(0xFFFECACA),
           ),
         ];
 
@@ -1206,7 +1231,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             subtitle: 'Incident reports you submitted',
             icon: Icons.description_rounded,
             accent: TabangNowTheme.of(context).accent,
-            background: TabangNowTheme.of(context).accentSoft,
+            background: TabangNowTheme.of(context).surface,
             border: TabangNowTheme.of(context).ring,
           ),
           _DashboardMetric(
@@ -1214,9 +1239,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             value: value('pending_reports'),
             subtitle: 'Reports waiting for review',
             icon: Icons.schedule_rounded,
-            accent: const Color(0xFFA16207),
-            background: const Color(0xFFFEFCE8),
-            border: const Color(0xFFFEF08A),
+            accent: TabangNowTheme.of(context).accent,
+            background: TabangNowTheme.of(context).surface,
+            border: TabangNowTheme.of(context).ring,
           ),
           _DashboardMetric(
             label: 'Active Reports',
@@ -1224,16 +1249,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             subtitle: 'Reports currently being handled',
             icon: Icons.pending_actions_rounded,
             accent: const Color(0xFFC2410C),
-            background: const Color(0xFFFFF7ED),
+            background: TabangNowTheme.of(context).surface,
             border: const Color(0xFFFED7AA),
           ),
           _DashboardMetric(
             label: 'Resolved Reports',
             value: value('resolved_reports'),
-            subtitle: 'Reports already resolved or closed',
+            subtitle: 'Reports already resolved',
             icon: Icons.check_circle_rounded,
             accent: const Color(0xFF047857),
-            background: const Color(0xFFECFDF5),
+            background: TabangNowTheme.of(context).surface,
             border: const Color(0xFFA7F3D0),
           ),
         ];
@@ -1318,12 +1343,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static String _roleLabel(String role) {
     switch (role) {
       case 'admin':
-        return 'Admin';
+        return 'DERU';
       case 'official':
       case 'dao':
         return 'Official';
       case 'tanod':
-        return 'Tanod';
+        return 'Retired account';
       case 'resident':
         return 'Resident';
       default:
@@ -1370,122 +1395,38 @@ class _DashboardMetric {
   final Color border;
 }
 
-class _DashboardTitleBlock extends StatelessWidget {
-  const _DashboardTitleBlock({required this.title, required this.subtitle});
-
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(
-          title,
-          style: TextStyle(
-            color: TabangNowTheme.of(context).textMain,
-            fontSize: 29,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.5,
-          ),
-        ),
-        const SizedBox(height: 5),
-        Text(
-          subtitle,
-          style: TextStyle(
-            color: TabangNowTheme.of(context).textSoft,
-            fontSize: 15,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 class _DashboardHeroCard extends StatelessWidget {
-  const _DashboardHeroCard({
-    required this.eyebrow,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final String eyebrow;
-  final String title;
-  final String subtitle;
+  const _DashboardHeroCard();
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: TabangNowTheme.of(context).surface,
-        border: Border.all(color: TabangNowTheme.of(context).border),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: Color(0x08000000),
-            blurRadius: 12,
-            offset: Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            eyebrow,
-            style: TextStyle(
-              color: TabangNowTheme.of(context).accent,
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.9,
-            ),
-          ),
-          const SizedBox(height: 7),
-          Text(
-            title,
-            style: TextStyle(
-              color: TabangNowTheme.of(context).textMain,
-              fontSize: 23,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.2,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            subtitle,
-            style: TextStyle(
-              color: TabangNowTheme.of(context).textSoft,
-              height: 1.5,
-              fontSize: 13.5,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: TabangNowTheme.of(context).surface,
+      border: Border.all(color: TabangNowTheme.of(context).border),
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Text('My Incident Report Overview', style: TextStyle(
+      color: TabangNowTheme.of(context).textMain,
+      fontSize: 22, fontWeight: FontWeight.w800,
+    )),
+  );
 }
 
 class _SummaryCard extends StatelessWidget {
   const _SummaryCard({required this.metric, required this.onTap});
 
   final _DashboardMetric metric;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final palette = TabangNowTheme.of(context);
-    final tintedBackground = Color.alphaBlend(
-      metric.accent.withValues(alpha: palette.isDark ? 0.18 : 0.10),
-      metric.background,
-    );
+    final tintedBackground = metric.background;
 
     return Semantics(
-      button: true,
-      label: 'Open ${metric.label}',
+      button: onTap != null,
+      label: onTap == null ? metric.label : 'Open ${metric.label}',
       child: Material(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(18),
@@ -1536,7 +1477,7 @@ class _SummaryCard extends StatelessWidget {
                       child: Text(
                         metric.label,
                         style: TextStyle(
-                          color: metric.accent,
+                          color: palette.textMain,
                           fontSize: 13,
                           fontWeight: FontWeight.w800,
                         ),
@@ -1551,7 +1492,7 @@ class _SummaryCard extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: metric.accent.withValues(alpha: 0.85),
+                      color: palette.textMuted,
                       fontSize: 10.5,
                       height: 1.3,
                     ),
@@ -1999,13 +1940,13 @@ class _DisasterAdvisoryTile extends StatelessWidget {
 class _RecentActivityPanel extends StatelessWidget {
   const _RecentActivityPanel({
     required this.incidents,
-    required this.showCategory,
     required this.onOpenIncidents,
+    required this.onOpenIncident,
   });
 
   final List<Map<String, dynamic>> incidents;
-  final bool showCategory;
   final VoidCallback onOpenIncidents;
+  final Future<void> Function(int) onOpenIncident;
 
   static DateTime? _date(dynamic raw) {
     if (raw == null) {
@@ -2108,7 +2049,7 @@ class _RecentActivityPanel extends StatelessWidget {
               ),
               TextButton(
                 onPressed: onOpenIncidents,
-                child: const Text('Open Incidents'),
+                child: const Text('View All Incidents'),
               ),
             ],
           ),
@@ -2134,9 +2075,8 @@ class _RecentActivityPanel extends StatelessWidget {
                   incident['title']?.toString() ??
                   incident['incident_title']?.toString() ??
                   'Untitled Incident';
-              final category =
-                  incident['category']?.toString() ?? 'Uncategorized';
-              final status = incident['status']?.toString() ?? 'Pending';
+              final rawStatus = incident['status']?.toString() ?? 'Pending';
+              final status = rawStatus.trim().toLowerCase() == 'closed' ? 'Resolved' : rawStatus;
               final priority = (incident['priority']?.toString() ?? 'low')
                   .trim()
                   .toLowerCase();
@@ -2153,8 +2093,9 @@ class _RecentActivityPanel extends StatelessWidget {
               final priorityColor = _priorityColor(priority);
               final statusColor = _statusColor(context, status);
 
+              final id = int.tryParse(incident['id']?.toString() ?? '');
               return InkWell(
-                onTap: onOpenIncidents,
+                onTap: id != null && id > 0 ? () => onOpenIncident(id) : null,
                 borderRadius: BorderRadius.circular(12),
                 child: Container(
                   padding: const EdgeInsets.symmetric(vertical: 13),
@@ -2227,16 +2168,6 @@ class _RecentActivityPanel extends StatelessWidget {
                               spacing: 5,
                               runSpacing: 3,
                               children: <Widget>[
-                                if (showCategory)
-                                  Text(
-                                    category,
-                                    style: TextStyle(
-                                      color: TabangNowTheme.of(
-                                        context,
-                                      ).textMuted,
-                                      fontSize: 10.5,
-                                    ),
-                                  ),
                                 Text(
                                   status,
                                   style: TextStyle(

@@ -25,13 +25,10 @@ void main() {
 
     for (final marker in <String>[
       'Community Announcements',
-      'Advisories and emergency notifications',
       'Post Announcement',
       'Weather Feed',
       'Inactive',
       'Calamity Mode',
-      'Deactivate',
-      'Activate',
       'Delete',
       'Load More',
     ]) {
@@ -39,10 +36,11 @@ void main() {
     }
 
     for (final marker in <String>[
-      'Title *',
-      'Content *',
-      'Category',
-      'Priority',
+      'Select Announcement',
+      'Announcement name',
+      "labelText: 'Content'",
+      'Add announcement template',
+      'Remove selected template',
       'Audience',
       'Activate Calamity Mode',
       'Show in Weather & Disaster Feed',
@@ -50,6 +48,31 @@ void main() {
     ]) {
       expect(form, contains(marker));
     }
+    expect(form, isNot(contains("label: 'Category'")));
+    expect(form, isNot(contains("label: 'Priority'")));
+    expect(form, isNot(contains('_showInWeatherFeed = true;')));
+    expect(screen, isNot(contains("announcement['category_label']")));
+    expect(screen, isNot(contains("announcement['priority_label']")));
+  });
+
+  test('Announcement photo and published editing are authorized and separate from create', () {
+    final service = File('lib/services/announcement_service.dart').readAsStringSync();
+    final screen = File('lib/screens/announcements_screen.dart').readAsStringSync();
+    final edit = File('lib/screens/announcement_edit_screen.dart').readAsStringSync();
+    expect(service, contains('http.MultipartRequest'));
+    expect(service, contains('/photo'));
+    expect(service, contains('/edit'));
+    expect(screen, contains("permissions['can_edit'] == true"));
+    expect(screen, contains("permissions['can_attach_photo'] == true"));
+    expect(screen, contains('onPressed: onEdit'));
+    expect(screen, contains("tooltip: 'Edit published announcement'"));
+    expect(screen, contains('onPressed: onDelete'));
+    expect(screen, contains("tooltip: 'Delete announcement'"));
+    expect(screen, isNot(contains("Text('Deactivate')")));
+    expect(screen, isNot(contains("Text('Activate')")));
+    expect(edit, contains('widget.service.update('));
+    expect(edit, isNot(contains('barangay_ids')));
+    expect(edit, isNot(contains('calamity_mode')));
   });
 
   test('Emergency Hotlines full parity screen is wired', () {
@@ -68,13 +91,14 @@ void main() {
 
     for (final marker in <String>[
       'Emergency Hotlines',
-      'Emergency contact numbers for immediate reference.',
-      'Use these hotline numbers only for emergencies',
       'Add Hotline',
       'Agency / Office Name',
       'Hotline Number',
       'Card Color',
       'Remove hotline',
+      "Uri(scheme: 'tel', path: _dialNumber)",
+      'LaunchMode.externalApplication',
+      "tooltip: 'Copy number'",
     ]) {
       expect(screen, contains(marker));
     }

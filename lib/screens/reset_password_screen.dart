@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/public_auth_background.dart';
 
 import '../services/auth_service.dart';
 import '../widgets/mobile_update_gate.dart';
@@ -111,7 +112,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
         surfaceTintColor: Colors.white,
         foregroundColor: theme.colorScheme.onSurface,
       ),
-      body: SafeArea(
+      body: PublicAuthBackground(child: SafeArea(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(22, 24, 22, 32),
@@ -192,7 +193,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
             ),
           ),
         ),
-      ),
+      )),
       ),
     );
   }

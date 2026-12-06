@@ -214,7 +214,8 @@ class _SharedDashboardWelcomeBannerState
         ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: SizedBox(
-            height: 166,
+            height: (widget.isAdmin ? 206.0 : 166.0) +
+                (MediaQuery.textScalerOf(context).scale(16) - 16).clamp(0.0, 100.0).toDouble() * 5,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onHorizontalDragEnd: (detail) {
@@ -241,7 +242,7 @@ class _SharedDashboardWelcomeBannerState
                   ),
                 )),
                 IgnorePointer(child: Padding(
-                  padding: EdgeInsets.fromLTRB(20, widget.isAdmin ? 42 : 18, 20, 29),
+                  padding: EdgeInsets.fromLTRB(20, widget.isAdmin ? 58 : 16, 20, 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -249,18 +250,19 @@ class _SharedDashboardWelcomeBannerState
                       const Text('Welcome back,', style: TextStyle(
                         color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 4),
-                      Text(widget.userName, maxLines: 2, overflow: TextOverflow.ellipsis,
+                      Flexible(child: Text(widget.userName, maxLines: 2, overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: Colors.white, fontSize: 25,
-                          fontWeight: FontWeight.w800)),
+                          fontWeight: FontWeight.w800))),
                     ] : <Widget>[
                       const Text('DAO, CAPIZ', style: TextStyle(
                         color: Color(0xFFBFE9FF), fontSize: 11, fontWeight: FontWeight.w700)),
                       const SizedBox(height: 7),
-                      Text(article.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                      Flexible(child: Text(article.title, maxLines: 2, overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: Colors.white, fontSize: 19,
-                          fontWeight: FontWeight.w800)),
+                          fontWeight: FontWeight.w800))),
                       const SizedBox(height: 5),
                       Text('${article.source} · ${article.published ?? ''}',
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: Color(0xFFE4F1FF), fontSize: 11)),
                     ],
                   ),
@@ -284,10 +286,6 @@ class _SharedDashboardWelcomeBannerState
                       onTap: () => _shift(1)),
                   )),
                 ])),
-                Positioned(left: 12, bottom: 7, child: IgnorePointer(child: Text(
-                  article == null ? 'Tap edges to browse' : 'Tap edges to browse · Tap center to open',
-                  style: const TextStyle(color: Color(0xFFE8F1FC), fontSize: 10),
-                ))),
                 Positioned(right: 12, bottom: 7, child: IgnorePointer(child: Text(
                   '${_slideIndex + 1} / $total',
                   style: const TextStyle(color: Colors.white, fontSize: 10),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/app_capabilities.dart';
 import '../core/app_role.dart';
 import '../core/tabangnow_theme.dart';
+import '../core/activity_log_presentation.dart';
 import '../services/activity_log_service.dart';
 import '../services/auth_service.dart';
 import 'activity_log_detail_screen.dart';
@@ -587,7 +588,7 @@ class _ActivityLogsScreenState extends State<ActivityLogsScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Review authentication, account-management, incident, complaint, tanod, announcement, configuration, and security events. Individual log records are read-only; administrators can permanently clear the full audit trail.',
+                      'Review recorded system activity.',
                       style: TextStyle(color: palette.textMuted, height: 1.45),
                     ),
                   ],
@@ -879,7 +880,7 @@ class _ActivityLogCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           SelectableText(
-            _text(log['event'], 'activity'),
+            activityEventLabel(log),
             style: TextStyle(
               color: palette.accentText,
               fontFamily: 'monospace',
@@ -894,15 +895,17 @@ class _ActivityLogCard extends StatelessWidget {
               _pretty(_text(log['category'], 'Activity')),
             ),
           ),
-          const SizedBox(height: 12),
-          Text(
-            _text(log['description'], 'No description.'),
-            style: TextStyle(
-              color: palette.textSoft,
-              fontSize: 12,
-              height: 1.45,
+          if (activityDisplayDescription(log) case final String description) ...<Widget>[
+            const SizedBox(height: 12),
+            Text(
+              description,
+              style: TextStyle(
+                color: palette.textSoft,
+                fontSize: 12,
+                height: 1.45,
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 13),
           Row(
             children: <Widget>[
@@ -1300,6 +1303,12 @@ String _text(Object? value, String fallback) {
 }
 
 String _pretty(String value) {
+  if (value == 'incident.agency_directory_updated') {
+    return 'Escalation Agencies Updated';
+  }
+  if (value == 'admin') {
+    return 'DERU';
+  }
   return value
       .replaceAll('.', ' ')
       .replaceAll('_', ' ')

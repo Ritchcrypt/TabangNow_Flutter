@@ -22,12 +22,14 @@ class MobileSosLocation {
     required this.longitude,
     required this.accuracyMeters,
     required this.source,
+    this.capturedAt,
   });
 
   final double latitude;
   final double longitude;
   final double? accuracyMeters;
   final String source;
+  final DateTime? capturedAt;
 
   bool get isLastKnown => source == 'last_known';
 }
@@ -83,6 +85,22 @@ class MobileSosService {
     }
   }
 
+  Future<Map<String, String>> emergencyTypes() async {
+    final response = await _client.get(
+      Uri.parse('$baseUrl/api/v1/emergency/types'),
+      headers: const {'Accept': 'application/json'},
+    ).timeout(const Duration(seconds: 5));
+    final data = _decode(response.body);
+    if (response.statusCode != 200) {
+      throw MobileSosException(_message(data));
+    }
+    final raw = data['data'];
+    if (raw is! Map) {
+      throw const MobileSosException('Emergency types unavailable.');
+    }
+    return raw.map((key, value) => MapEntry(key.toString(), value.toString()));
+  }
+
   Future<MobileSosLocation> acquireLocation() async {
     var permission = await Geolocator.checkPermission();
 
@@ -118,6 +136,7 @@ class MobileSosService {
           longitude: current.longitude,
           accuracyMeters: current.accuracy,
           source: 'current',
+          capturedAt: current.timestamp,
         );
       } catch (_) {
       }
@@ -132,6 +151,7 @@ class MobileSosService {
           longitude: lastKnown.longitude,
           accuracyMeters: lastKnown.accuracy,
           source: 'last_known',
+          capturedAt: lastKnown.timestamp,
         );
       }
     } catch (_) {
@@ -161,9 +181,21 @@ class MobileSosService {
     required String emergencyDetails,
     required String contactNumber,
     required MobileSosLocation location,
+    String? emergencyType,
+    String reportedAddress = '',
   }) async {
     final installationId = await _installationId();
-    final emergencyToken = await _bestEffortEmergencyToken(installationId);
+    String? authToken;
+    try {
+      authToken = await authService.getToken();
+    } catch (_) {
+      // Keep guest SOS available even if secure storage is temporarily unavailable.
+    }
+    final emergencyToken = authToken == null || authToken.isEmpty
+        ? await _bestEffortEmergencyToken(installationId).timeout(
+            const Duration(seconds: 5), onTimeout: () => null,
+          )
+        : null;
 
     final payload = <String, dynamic>{
       'request_id': _requestId(),
@@ -175,6 +207,11 @@ class MobileSosService {
       'longitude': location.longitude,
       'accuracy_meters': location.accuracyMeters,
       'location_source': location.source,
+      'emergency_type': ?emergencyType,
+      if (reportedAddress.trim().isNotEmpty)
+        'reported_location_address': reportedAddress.trim(),
+      if (location.capturedAt != null)
+        'location_captured_epoch': location.capturedAt!.millisecondsSinceEpoch ~/ 1000,
     };
 
     if (emergencyToken != null && emergencyToken.isNotEmpty) {
@@ -183,9 +220,11 @@ class MobileSosService {
 
     final response = await _client.post(
       Uri.parse('$baseUrl/api/v1/emergency/sos'),
-      headers: const <String, String>{
+      headers: <String, String>{
         'Accept': 'application/json',
         'Content-Type': 'application/json',
+        if (authToken != null && authToken.isNotEmpty)
+          'Authorization': 'Bearer $authToken',
       },
       body: jsonEncode(payload),
     );
@@ -202,7 +241,7 @@ class MobileSosService {
         : <String, dynamic>{};
 
     return MobileSosSendResult(
-      alertCode: (alert['alert_code']?.toString() ?? 'SOS').trim(),
+      alertCode: alert['id'] == null ? 'SOS' : 'SOS-${alert['id']}',
       status: (alert['status']?.toString() ?? 'active').trim(),
     );
   }

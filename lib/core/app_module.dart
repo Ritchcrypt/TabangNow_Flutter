@@ -6,9 +6,7 @@ enum AppModuleId {
   dashboard,
   incidents,
   distressSignal,
-  tanodAlerts,
-  tanodRoster,
-  tanodTasks,
+  officialRoster,
   announcements,
   emergencyHotlines,
   residentComplaints,
@@ -48,8 +46,6 @@ class AppModuleDefinition {
     switch (id) {
       case AppModuleId.incidents:
         switch (role) {
-          case AppRole.tanod:
-            return 'Assigned Incidents';
           case AppRole.resident:
             return 'Report Incident';
           default:

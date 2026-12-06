@@ -16,11 +16,15 @@ void main() {
     expect(service, contains('/api/v1/incidents/options'));
 
     for (final marker in <String>[
-      'Target Barangays *',
+      'Target Barangays',
       'Select at least one target barangay.',
+      'if (_selectedBarangayIds.isEmpty)',
       'Select All',
-      'Only users assigned to the selected barangays',
+      'Choose the barangays to receive this announcement',
       'barangayIds: _selectedBarangayIds.toList()..sort()',
+      "audience: _calamityMode ? 'everyone' : _audience,",
+      "value: _calamityMode ? 'everyone' : _audience,",
+      'key: ValueKey(effective)',
     ]) {
       expect(create, contains(marker));
     }

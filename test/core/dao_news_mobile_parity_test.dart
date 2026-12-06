@@ -20,7 +20,10 @@ void main() {
     final banner = File('lib/widgets/shared_dashboard_welcome_banner.dart').readAsStringSync();
     expect(banner, contains('Change photo'));
     expect(banner, contains('Tap center to open'));
-    expect(banner, contains('Tap edges to browse'));
+    expect(banner, contains('Previous slide'));
+    expect(banner, contains('Next slide'));
+    expect(banner, contains('Flexible(child: Text(article.title'));
+    expect(banner, contains('maxLines: 1, overflow: TextOverflow.ellipsis'));
     expect(banner, contains('DaoNewsManager'));
     expect(banner, isNot(contains('FLAG_INSISTENT')));
   });

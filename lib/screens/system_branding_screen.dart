@@ -25,7 +25,13 @@ class _SystemBrandingScreenState extends State<SystemBrandingScreen> {
 
   bool _loading = true;
   bool _saving = false;
-  bool _removeLogo = false;
+  bool _backgroundBusy = false;
+  bool _hasAuthBackground = false;
+  String? _sidebarVersion;
+  Uint8List? _sidebarPreview;
+  late String _authPreviewUrl = BrandingService.authBackgroundUrl();
+  PlatformFile? _authFile;
+  PlatformFile? _sidebarFile;
   String? _error;
   Uint8List? _currentLogoBytes;
   PlatformFile? _selectedLogo;
@@ -70,7 +76,17 @@ class _SystemBrandingScreenState extends State<SystemBrandingScreen> {
       _subtitleController.text =
           data['system_subtitle']?.toString() ?? 'Dao, Capiz';
 
+      final version = data['sidebar_background_version']?.toString();
+      Uint8List? sidebar;
+      if (version != null && version.isNotEmpty) {
+        try { sidebar = await _service.sidebarBytes(version); } catch (_) {}
+      }
+      if (!mounted) return;
       setState(() {
+        _hasAuthBackground = data['has_auth_background'] == true;
+        _sidebarVersion = version;
+        _sidebarPreview = sidebar;
+        _authPreviewUrl = BrandingService.authBackgroundUrl();
         _currentLogoBytes = logoBytes;
         _loading = false;
         _error = null;
@@ -110,13 +126,13 @@ class _SystemBrandingScreenState extends State<SystemBrandingScreen> {
 
     final file = result.files.single;
 
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size > 20 * 1024 * 1024) {
       if (!mounted) {
         return;
       }
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Logo must not exceed 5 MB.')),
+        const SnackBar(content: Text('Logo must not exceed 20 MB.')),
       );
       return;
     }
@@ -153,7 +169,6 @@ class _SystemBrandingScreenState extends State<SystemBrandingScreen> {
     setState(() {
       _selectedLogo = file;
       _selectedLogoBytes = previewBytes;
-      _removeLogo = false;
     });
   }
 
@@ -182,7 +197,6 @@ class _SystemBrandingScreenState extends State<SystemBrandingScreen> {
         systemName: name,
         systemSubtitle: subtitle,
         logo: _selectedLogo,
-        removeLogo: _removeLogo,
       );
 
       if (!mounted) {
@@ -216,10 +230,6 @@ class _SystemBrandingScreenState extends State<SystemBrandingScreen> {
   }
 
   Uint8List? get _previewBytes {
-    if (_removeLogo) {
-      return null;
-    }
-
     return _selectedLogoBytes ?? _currentLogoBytes;
   }
 
@@ -271,24 +281,6 @@ class _SystemBrandingScreenState extends State<SystemBrandingScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 20, 18, 32),
       children: <Widget>[
-        Text(
-          'System Branding',
-          style: TextStyle(
-            color: TabangNowTheme.of(context).textMain,
-            fontSize: 26,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 5),
-        Text(
-          'Update the logo, system name, and subtitle shown in the upper-left navigation brand area.',
-          style: TextStyle(
-            color: TabangNowTheme.of(context).textMuted,
-            fontSize: 14,
-            height: 1.45,
-          ),
-        ),
-        const SizedBox(height: 20),
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
@@ -400,7 +392,7 @@ class _SystemBrandingScreenState extends State<SystemBrandingScreen> {
         ),
         const SizedBox(height: 8),
         OutlinedButton.icon(
-          onPressed: _saving ? null : _pickLogo,
+          onPressed: _saving || _backgroundBusy ? null : _pickLogo,
           icon: const Icon(Icons.image_outlined),
           label: Text(_selectedLogo?.name ?? 'Choose Logo'),
           style: OutlinedButton.styleFrom(
@@ -410,35 +402,12 @@ class _SystemBrandingScreenState extends State<SystemBrandingScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          'JPG, JPEG, PNG, or WEBP. Maximum 5 MB.',
+          'JPG, JPEG, PNG, or WEBP. Maximum 20 MB.',
           style: TextStyle(
             color: TabangNowTheme.of(context).textMuted,
             fontSize: 12,
           ),
         ),
-        if (_currentLogoBytes != null || _selectedLogo != null) ...<Widget>[
-          const SizedBox(height: 8),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            value: _removeLogo,
-            onChanged: _saving
-                ? null
-                : (value) {
-                    setState(() {
-                      _removeLogo = value ?? false;
-                      if (_removeLogo) {
-                        _selectedLogo = null;
-                        _selectedLogoBytes = null;
-                      }
-                    });
-                  },
-            title: const Text(
-              'Remove custom logo',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-            controlAffinity: ListTileControlAffinity.leading,
-          ),
-        ],
         if (_error != null) ...<Widget>[
           const SizedBox(height: 12),
           Container(
@@ -474,7 +443,7 @@ class _SystemBrandingScreenState extends State<SystemBrandingScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: FilledButton(
-                onPressed: _saving ? null : _save,
+                onPressed: _saving || _backgroundBusy ? null : _save,
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(50),
                   backgroundColor: const Color(0xFF2563EB),
@@ -493,7 +462,102 @@ class _SystemBrandingScreenState extends State<SystemBrandingScreen> {
             ),
           ],
         ),
+        const SizedBox(height: 24),
+        _backgroundSection(sidebar: false),
+        const SizedBox(height: 16),
+        _backgroundSection(sidebar: true),
       ],
+    );
+  }
+
+  Future<void> _pickBackground(bool sidebar) async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png', 'webp'],
+        allowMultiple: false, withData: true,
+      );
+      if (!mounted || result == null || result.files.isEmpty) return;
+      final file = result.files.single;
+      if (file.size > 20 * 1024 * 1024 || file.size == 0) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Choose an image up to 20 MB.')));
+        return;
+      }
+      setState(() { if (sidebar) { _sidebarFile = file; } else { _authFile = file; } });
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Unable to select image.')));
+    }
+  }
+
+  Future<void> _applyBackground(bool sidebar, {bool reset = false}) async {
+    if (_saving || _backgroundBusy) return;
+    final file = sidebar ? _sidebarFile : _authFile;
+    if (!reset && file == null) return;
+    if (reset) {
+      final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+        title: const Text('Restore default background?'),
+        actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Restore'))],
+      ));
+      if (!mounted || confirmed != true) return;
+    }
+    setState(() => _backgroundBusy = true);
+    try {
+      if (reset) { await _service.resetBackground(sidebar: sidebar); }
+      else { await _service.updateBackground(sidebar: sidebar, file: file!); }
+      final response = await _service.branding();
+      final data = response['data'] as Map;
+      final version = data['sidebar_background_version']?.toString();
+      Uint8List? bytes;
+      if (version != null && version.isNotEmpty) {
+        try { bytes = await _service.sidebarBytes(version); } catch (_) {}
+      }
+      if (!mounted) return;
+      setState(() {
+        _hasAuthBackground = data['has_auth_background'] == true;
+        _sidebarVersion = version;
+        _sidebarPreview = bytes;
+        _authPreviewUrl = BrandingService.authBackgroundUrl();
+        if (sidebar) { _sidebarFile = null; } else { _authFile = null; }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Background updated.')));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error is AuthException ? error.message : 'Unable to update background.')));
+    } finally {
+      if (mounted) setState(() => _backgroundBusy = false);
+    }
+  }
+
+  Widget _backgroundSection({required bool sidebar}) {
+    final file = sidebar ? _sidebarFile : _authFile;
+    final bytes = file?.bytes ?? (sidebar ? _sidebarPreview : null);
+    final busy = _saving || _backgroundBusy;
+    return Card(
+      child: Padding(padding: const EdgeInsets.all(16), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(sidebar ? 'Sidebar Background' : 'Public Authentication Background',
+            style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          ClipRRect(borderRadius: BorderRadius.circular(12), child: SizedBox(height: sidebar ? 200 : 150,
+            child: bytes != null ? Image.memory(bytes, fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => const Center(child: Icon(Icons.broken_image_outlined)))
+              : sidebar ? Container(color: const Color(0xFF172554), alignment: Alignment.center,
+                child: const Text('Default sidebar', style: TextStyle(color: Colors.white)))
+              : Image.network(_authPreviewUrl, fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const Center(child: Icon(Icons.image_outlined))),
+          )),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(onPressed: busy ? null : () => _pickBackground(sidebar),
+            icon: const Icon(Icons.image_outlined), label: Text(file?.name ?? (sidebar ? 'Choose vertical image' : 'Choose background image'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+          Text(sidebar ? 'JPG, PNG or WebP · Up to 20 MB · Portrait' : 'JPG, PNG or WebP · Up to 20 MB'),
+          const SizedBox(height: 8),
+          FilledButton(onPressed: busy || file == null ? null : () => _applyBackground(sidebar),
+            child: Text(sidebar ? 'Apply Sidebar Background' : 'Apply Authentication Background')),
+          if (sidebar ? _sidebarVersion != null : _hasAuthBackground)
+            OutlinedButton(onPressed: busy ? null : () => _applyBackground(sidebar, reset: true),
+              child: Text(sidebar ? 'Restore Default Sidebar' : 'Restore Default Background')),
+        ],
+      )),
     );
   }
 

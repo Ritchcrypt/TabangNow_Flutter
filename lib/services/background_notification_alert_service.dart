@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode, visibleForTesting;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:vibration/vibration.dart';
 
@@ -58,7 +58,7 @@ class TabangNowNotificationAlert {
   static const Duration _lowCooldown = Duration(seconds: 5);
   static const Duration _minimumAudibleGap = Duration(seconds: 2);
   static const Duration _criticalStateGrace = Duration(seconds: 5);
-  static const Duration _criticalStateMaxAge = Duration(hours: 24);
+  static const Duration _criticalStateMaxAge = Duration(minutes: 5);
 
   static const String _arbiterStateFileName =
       'tabangnow_notification_alert_arbiter_v1.json';
@@ -117,7 +117,7 @@ class TabangNowNotificationAlert {
 
   @pragma('vm:entry-point')
   static Future<void> initializeBackground() async {
-    if (!_backgroundInitialized) {
+    if (!_backgroundInitialized && !_mainInitialized) {
       await _plugin.initialize(
         settings: const InitializationSettings(
           android: AndroidInitializationSettings('@mipmap/ic_launcher'),
@@ -207,54 +207,89 @@ class TabangNowNotificationAlert {
 
   @pragma('vm:entry-point')
   static Future<void> showFromData(Map<String, dynamic> data) async {
+    final startedAt = DateTime.now().millisecondsSinceEpoch;
     await initializeBackground();
 
     final settings = await readSettings();
     if (!settings.notificationsEnabled) {
+      if (kDebugMode) debugPrint('[TabangNow Audio] Android notifications blocked');
       await Vibration.cancel();
       await _resetArbiterState();
       return;
     }
 
     final tier = _tierFromData(data);
-
-    // Give higher tiers a small head start when several FCM messages arrive
-    // together. Critical remains immediate. Moderate wins over Low.
-    if (tier == TabangNowAlertTier.moderate) {
-      await Future<void>.delayed(_moderateCoalesceDelay);
-    } else if (tier == TabangNowAlertTier.low) {
-      await Future<void>.delayed(_lowCoalesceDelay);
+    final event = data['audio_event']?.toString().trim() ?? '';
+    if (event.isNotEmpty && !await _claimEvent(event, startedAt)) {
+      if (kDebugMode) debugPrint('[TabangNow Audio] Duplicate event ignored');
+      return;
+    }
+    if (kDebugMode) {
+      debugPrint('[TabangNow Audio] tier=${tier.name} criticalChannel=${settings.channelFound} criticalSound=${settings.soundEnabled} criticalVibration=${settings.vibrationEnabled} vibrator=${settings.hasVibrator}');
     }
 
-    final decision = await _safeArbitrate(tier);
+    var decision = const _AlertDecision(audible: false);
+    try {
+      // Give higher tiers a small head start when several FCM messages arrive
+      // together. Critical remains immediate. Moderate wins over Low.
+      if (tier == TabangNowAlertTier.moderate) {
+        await Future<void>.delayed(_moderateCoalesceDelay);
+      } else if (tier == TabangNowAlertTier.low) {
+        await Future<void>.delayed(_lowCoalesceDelay);
+      }
 
-    switch (tier) {
-      case TabangNowAlertTier.critical:
-        if (decision.audible) {
-          await _showCritical(data, settings);
-        } else {
-          // Another Code Red is already active. Preserve this event as its own
-          // system notification without restarting or stacking the alarm.
-          await _showSuppressed(data);
+      decision = await _safeArbitrate(tier, startedAt);
+      // Retry lower tiers during short bursts; a persistent alarm retains priority.
+      // Android may end a background isolate, so waits are strictly bounded.
+      if (tier == TabangNowAlertTier.low || tier == TabangNowAlertTier.moderate) {
+        for (var i = 0; !decision.audible && i < 10; i++) {
+          if (await _hasActiveCriticalNotification() == true ||
+              await _stoppedSince(startedAt)) {
+            break;
+          }
+          await Future<void>.delayed(const Duration(seconds: 1));
+          decision = await _safeArbitrate(tier, startedAt);
         }
+      }
+      if (await _stoppedSince(startedAt)) {
+        await _showSuppressed(data);
         return;
-      case TabangNowAlertTier.moderate:
-        if (decision.audible) {
-          await _showModerate(data);
-        } else {
-          await _showSuppressed(data);
-        }
-        return;
-      case TabangNowAlertTier.low:
-        if (decision.audible) {
-          await _showLow(data);
-        } else {
-          await _showSuppressed(data);
-        }
-        return;
-      case TabangNowAlertTier.silent:
-        await _showSilent(data);
-        return;
+      }
+
+      if (kDebugMode) debugPrint('[TabangNow Audio] arbitration: ${decision.audible}');
+      switch (tier) {
+        case TabangNowAlertTier.critical:
+          if (decision.audible) {
+            await _showCritical(data, settings);
+          } else {
+            // Another Code Red is already active. Preserve this event as its own
+            // system notification without restarting or stacking the alarm.
+            await _showSuppressed(data);
+          }
+          return;
+        case TabangNowAlertTier.moderate:
+          if (decision.audible) {
+            await _showModerate(data);
+          } else {
+            await _showSuppressed(data);
+          }
+          return;
+        case TabangNowAlertTier.low:
+          if (decision.audible) {
+            await _showLow(data);
+          } else {
+            await _showSuppressed(data);
+          }
+          return;
+        case TabangNowAlertTier.silent:
+          await _showSilent(data);
+          return;
+      }
+    } catch (_) {
+      // A plugin failure is not a successful delivery. Release only our claim.
+      await _releaseFailedReservation(tier, decision);
+      await _releaseFailedEvent(event, startedAt);
+      rethrow;
     }
   }
 
@@ -300,13 +335,17 @@ class TabangNowNotificationAlert {
     // Preserve the proven v3/v4 behavior: only the first active CRITICAL
     // alert owns the repeating vibration loop. Additional critical pushes are
     // diverted to silent individual notifications before reaching this method.
-    await Vibration.cancel();
-
-    if (settings.vibrationEnabled && settings.hasVibrator) {
-      await Vibration.vibrate(
-        pattern: <int>[0, 850, 250, 850, 250, 1200],
-        repeat: 0,
-      );
+    try {
+      await Vibration.cancel();
+      if (settings.vibrationEnabled && settings.hasVibrator) {
+        await Vibration.vibrate(
+          pattern: <int>[0, 850, 250, 850, 250, 1200],
+          repeat: 0,
+        );
+      }
+    } catch (_) {
+      // The Android notification was already posted. Do not replay its sound
+      // just because the optional repeating-vibration plugin failed.
     }
   }
 
@@ -426,9 +465,77 @@ class TabangNowNotificationAlert {
     );
   }
 
-  static Future<_AlertDecision> _safeArbitrate(TabangNowAlertTier tier) async {
+  static Future<bool> _claimEvent(String event, int now) async {
     try {
-      return await _arbitrate(tier);
+      return await _withLockedArbiterState((state) {
+        state.events.removeWhere((_, at) => now - at > 86400000);
+        if (state.events.containsKey(event)) return false;
+        while (state.events.length >= 512) { state.events.remove(state.events.keys.first); }
+        state.events[event] = now;
+        return true;
+      });
+    } catch (_) { return true; }
+  }
+
+  static Future<void> _releaseFailedEvent(String event, int startedAt) async {
+    if (event.isEmpty) return;
+    try {
+      await _withLockedArbiterState((state) {
+        if (state.events[event] == startedAt) {
+          state.events.remove(event);
+        }
+      });
+    } catch (_) {
+      // Do not mask the original platform failure.
+    }
+  }
+
+  static Future<void> _releaseFailedReservation(
+    TabangNowAlertTier tier,
+    _AlertDecision decision,
+  ) async {
+    final at = decision.reservedAtMs;
+    if (!decision.audible || at == null) return;
+    // Preserve an alarm that Android actually posted, or cannot inspect.
+    if (tier == TabangNowAlertTier.critical &&
+        await _hasActiveCriticalNotification() != false) {
+      return;
+    }
+    final name = tier.name;
+    if (_fallbackLastAudibleAtMs == at && _fallbackLastAudibleTier == name) {
+      if (tier == TabangNowAlertTier.critical) {
+        _fallbackCriticalActive = false;
+      }
+      _fallbackLastAudibleAtMs = 0;
+      _fallbackLastAudibleTier = '';
+    }
+    try {
+      await _withLockedArbiterState((state) {
+        // A newer reservation (or acknowledgement) must never be cleared.
+        if (state.lastAudibleAtMs != at || state.lastAudibleTier != name) {
+          return;
+        }
+        if (tier == TabangNowAlertTier.critical) {
+          state.criticalActive = false;
+          state.criticalCount = 0;
+          state.criticalUpdatedAtMs = 0;
+        }
+        state.lastAudibleAtMs = 0;
+        state.lastAudibleTier = '';
+      });
+    } catch (_) {
+      // Preserve the original plugin failure for the existing retry path.
+    }
+  }
+
+  static Future<bool> _stoppedSince(int startedAt) async {
+    try { return await _withLockedArbiterState((state) => state.stoppedAtMs >= startedAt); }
+    catch (_) { return false; }
+  }
+
+  static Future<_AlertDecision> _safeArbitrate(TabangNowAlertTier tier, int startedAt) async {
+    try {
+      return await _arbitrate(tier, startedAt);
     } catch (_) {
       // Notification delivery must survive an unexpected storage/OEM failure.
       // This in-memory fallback still prevents stacking within the active
@@ -455,7 +562,7 @@ class TabangNowNotificationAlert {
       _fallbackCriticalActive = true;
       _fallbackLastAudibleTier = 'critical';
       _fallbackLastAudibleAtMs = now;
-      return const _AlertDecision(audible: true);
+      return _AlertDecision(audible: true, reservedAtMs: now);
     }
 
     if (_fallbackCriticalActive) {
@@ -477,7 +584,7 @@ class TabangNowNotificationAlert {
 
       _fallbackLastAudibleTier = 'moderate';
       _fallbackLastAudibleAtMs = now;
-      return const _AlertDecision(audible: true);
+      return _AlertDecision(audible: true, reservedAtMs: now);
     }
 
     if (tier == TabangNowAlertTier.low) {
@@ -495,13 +602,13 @@ class TabangNowNotificationAlert {
 
       _fallbackLastAudibleTier = 'low';
       _fallbackLastAudibleAtMs = now;
-      return const _AlertDecision(audible: true);
+      return _AlertDecision(audible: true, reservedAtMs: now);
     }
 
     return const _AlertDecision(audible: false);
   }
 
-  static Future<_AlertDecision> _arbitrate(TabangNowAlertTier tier) async {
+  static Future<_AlertDecision> _arbitrate(TabangNowAlertTier tier, int startedAt) async {
     if (tier == TabangNowAlertTier.silent) {
       return const _AlertDecision(audible: false);
     }
@@ -510,6 +617,7 @@ class TabangNowNotificationAlert {
     final systemCriticalActive = await _hasActiveCriticalNotification();
 
     return _withLockedArbiterState((state) {
+      if (state.stoppedAtMs >= startedAt) return const _AlertDecision(audible: false);
       final criticalAge = state.criticalUpdatedAtMs > 0
           ? now - state.criticalUpdatedAtMs
           : null;
@@ -518,7 +626,7 @@ class TabangNowNotificationAlert {
       // race where a first critical push has claimed the arbiter but has not
       // yet posted its persistent notification. A null Android state means
       // the OEM/device could not enumerate active notifications, so persisted
-      // state is trusted for up to 24 hours instead of being cleared early.
+      // state is trusted for a bounded five-minute fallback when enumeration fails.
       if (systemCriticalActive == true) {
         state.criticalActive = true;
         if (state.criticalCount < 1) {
@@ -544,7 +652,7 @@ class TabangNowNotificationAlert {
       if (tier == TabangNowAlertTier.critical) {
         if (state.criticalActive) {
           state.criticalCount += 1;
-          state.criticalUpdatedAtMs = now;
+          // Do not extend a stale reservation just because another event arrived.
           return const _AlertDecision(audible: false);
         }
 
@@ -553,7 +661,7 @@ class TabangNowNotificationAlert {
         state.criticalUpdatedAtMs = now;
         state.lastAudibleTier = 'critical';
         state.lastAudibleAtMs = now;
-        return const _AlertDecision(audible: true);
+        return _AlertDecision(audible: true, reservedAtMs: now);
       }
 
       if (state.criticalActive) {
@@ -581,7 +689,7 @@ class TabangNowNotificationAlert {
 
         state.lastAudibleTier = 'moderate';
         state.lastAudibleAtMs = now;
-        return const _AlertDecision(audible: true);
+        return _AlertDecision(audible: true, reservedAtMs: now);
       }
 
       if (tier == TabangNowAlertTier.low) {
@@ -599,7 +707,7 @@ class TabangNowNotificationAlert {
 
         state.lastAudibleTier = 'low';
         state.lastAudibleAtMs = now;
-        return const _AlertDecision(audible: true);
+        return _AlertDecision(audible: true, reservedAtMs: now);
       }
 
       return const _AlertDecision(audible: false);
@@ -685,6 +793,8 @@ class TabangNowNotificationAlert {
   }
 
   static Future<void> stopPersistentAlert() async {
+    // Cancel pending coalesced deliveries before contacting platform plugins.
+    await _resetArbiterState();
     try {
       await _plugin.cancel(id: persistentAlertId);
     } catch (_) {
@@ -696,8 +806,6 @@ class TabangNowNotificationAlert {
     } catch (_) {
       // Stopping vibration must never prevent the app from opening.
     }
-
-    await _resetArbiterState();
   }
 
   static Future<TabangNowNotificationSettings> readSettings() async {
@@ -759,6 +867,32 @@ class TabangNowNotificationAlert {
     );
   }
 
+  static Future<String> previewCodeRed() async {
+    final settings = await readSettings();
+    if (!settings.notificationsEnabled) return 'Android notification permission is blocked.';
+    if (!settings.soundEnabled) return 'Code Red channel sound is disabled in Android Settings.';
+    if (await _hasActiveCriticalNotification() != false) return 'An alert is active or its state is unavailable. Preview skipped.';
+    const previewId = 2147483646;
+    try {
+      await _plugin.show(
+        id: previewId, title: 'TabangNow sound test', body: 'Local preview only — no distress signal sent.',
+        notificationDetails: NotificationDetails(android: AndroidNotificationDetails(
+          channelId, channelName, channelDescription: channelDescription,
+          importance: Importance.max, priority: Priority.max,
+          playSound: true, sound: const RawResourceAndroidNotificationSound('tabangnow_notification_v4'),
+          enableVibration: settings.vibrationEnabled, vibrationPattern: _criticalVibrationPattern,
+          autoCancel: true,
+        )),
+      );
+      await Future<void>.delayed(const Duration(seconds: 4));
+      return 'Preview posted. If silent, check Android channel volume and Do Not Disturb.';
+    } catch (error) {
+      return 'Preview failed: ${error.runtimeType}';
+    } finally {
+      try { await _plugin.cancel(id: previewId); } catch (_) {}
+    }
+  }
+
   static Future<bool> requestNotificationPermission() async {
     try {
       if (!_mainInitialized && !_backgroundInitialized) {
@@ -806,6 +940,11 @@ class TabangNowNotificationAlert {
 
   static TabangNowAlertTier _tierFromData(Map<String, dynamic> data) {
     final type = (data['type']?.toString() ?? '').trim().toLowerCase();
+    if (type == 'mobile_emergency_received' ||
+        data['audio_suppressed']?.toString() == '1' ||
+        data['alert_tier']?.toString().trim().toLowerCase() == 'silent') {
+      return TabangNowAlertTier.silent;
+    }
 
     // Authoritative shared list with Laravel's FirebasePushService.
     // App-side override protects against older deployed servers that still
@@ -814,6 +953,8 @@ class TabangNowNotificationAlert {
       'announcement',
       'calamity',
       'mobile_emergency',
+      'mobile_emergency_acknowledged',
+      'mobile_emergency_resolved',
       'emergency',
       'incident',
       'incident_reported',
@@ -917,9 +1058,10 @@ class TabangNowNotificationAlert {
 }
 
 class _AlertDecision {
-  const _AlertDecision({required this.audible});
+  const _AlertDecision({required this.audible, this.reservedAtMs});
 
   final bool audible;
+  final int? reservedAtMs;
 }
 
 class _AlertArbiterState {
@@ -929,13 +1071,17 @@ class _AlertArbiterState {
     this.criticalUpdatedAtMs = 0,
     this.lastAudibleTier = '',
     this.lastAudibleAtMs = 0,
-  });
+    this.stoppedAtMs = 0,
+    Map<String, int>? events,
+  }) : events = events ?? <String, int>{};
 
   bool criticalActive;
   int criticalCount;
   int criticalUpdatedAtMs;
   String lastAudibleTier;
   int lastAudibleAtMs;
+  int stoppedAtMs;
+  final Map<String, int> events;
 
   factory _AlertArbiterState.fromJson(Map<String, dynamic> json) {
     return _AlertArbiterState(
@@ -945,6 +1091,8 @@ class _AlertArbiterState {
       lastAudibleTier:
           json['last_audible_tier']?.toString().trim().toLowerCase() ?? '',
       lastAudibleAtMs: _safeInt(json['last_audible_at_ms']),
+      stoppedAtMs: _safeInt(json['stopped_at_ms']),
+      events: (json['events'] is Map) ? (json['events'] as Map).map((k,v) => MapEntry(k.toString(), _safeInt(v))) : <String,int>{},
     );
   }
 
@@ -955,6 +1103,8 @@ class _AlertArbiterState {
       'critical_updated_at_ms': criticalUpdatedAtMs,
       'last_audible_tier': lastAudibleTier,
       'last_audible_at_ms': lastAudibleAtMs,
+      'stopped_at_ms': stoppedAtMs,
+      'events': events,
     };
   }
 
@@ -964,6 +1114,7 @@ class _AlertArbiterState {
     criticalUpdatedAtMs = 0;
     lastAudibleTier = '';
     lastAudibleAtMs = 0;
+    stoppedAtMs = DateTime.now().millisecondsSinceEpoch;
   }
 
   static int _safeInt(Object? value) {

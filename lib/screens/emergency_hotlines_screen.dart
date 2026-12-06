@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/app_capabilities.dart';
 import '../core/app_role.dart';
@@ -163,8 +165,6 @@ class _EmergencyHotlinesScreenState extends State<EmergencyHotlinesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = TabangNowTheme.of(context);
-
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -172,8 +172,6 @@ class _EmergencyHotlinesScreenState extends State<EmergencyHotlinesScreen> {
         padding: const EdgeInsets.fromLTRB(16, 18, 16, 32),
         children: <Widget>[
           _Header(canManage: _canManage, onAdd: _openAdd),
-          const SizedBox(height: 12),
-          const _GuidanceCard(),
           const SizedBox(height: 16),
 
           if (_loading)
@@ -195,12 +193,7 @@ class _EmergencyHotlinesScreenState extends State<EmergencyHotlinesScreen> {
               if (index != _hotlines.length - 1) const SizedBox(height: 12),
             ],
 
-          const SizedBox(height: 10),
-          Text(
-            'Hotlines are ordered by configured sort order, then agency name.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: palette.textMuted, fontSize: 11),
-          ),
+
         ],
       ),
     );
@@ -247,11 +240,6 @@ class _Header extends StatelessWidget {
                     fontWeight: FontWeight.w900,
                   ),
                 ),
-                const SizedBox(height: 5),
-                Text(
-                  'Emergency contact numbers for immediate reference.',
-                  style: TextStyle(color: palette.textMuted),
-                ),
                 if (canManage) ...<Widget>[
                   const SizedBox(height: 14),
                   SizedBox(
@@ -264,50 +252,6 @@ class _Header extends StatelessWidget {
                   ),
                 ],
               ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _GuidanceCard extends StatelessWidget {
-  const _GuidanceCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = TabangNowTheme.of(context);
-
-    final background = palette.isDark
-        ? const Color(0xFF422006)
-        : const Color(0xFFFFFBEB);
-
-    final textColor = palette.isDark
-        ? const Color(0xFFFDE68A)
-        : const Color(0xFF92400E);
-
-    return Container(
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: textColor.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          const Text('⚠️', style: TextStyle(fontSize: 18)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Use these hotline numbers only for emergencies that require immediate response beyond what the barangay can handle alone. Please also inform the barangay through this system so the incident can be monitored and documented.',
-              style: TextStyle(
-                color: textColor,
-                fontSize: 12,
-                height: 1.5,
-                fontWeight: FontWeight.w700,
-              ),
             ),
           ),
         ],
@@ -365,15 +309,11 @@ class _HotlineCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 13),
-                SelectableText(
-                  _text(hotline['hotline_number'], 'No number'),
-                  style: TextStyle(
-                    color: accent,
-                    fontSize: 26,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.7,
+                for (final number in _text(hotline['hotline_number'], '').split('/').map((value) => value.trim()).where((value) => value.isNotEmpty))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _DialLink(number: number, accent: accent),
                   ),
-                ),
               ],
             ),
           ),
@@ -387,6 +327,43 @@ class _HotlineCard extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _DialLink extends StatelessWidget {
+  const _DialLink({required this.number, required this.accent});
+  final String number;
+  final Color accent;
+
+  String get _dialNumber => number.replaceAll(RegExp(r'[\s().-]+'), '');
+
+  Future<void> _dial(BuildContext context) async {
+    try {
+      final opened = await launchUrl(Uri(scheme: 'tel', path: _dialNumber),
+        mode: LaunchMode.externalApplication);
+      if (opened) return;
+    } catch (_) { /* Offer the copy action if the device has no dialer. */ }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Unable to open Phone. Copy the number instead.')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!RegExp(r'^\+?[0-9]{2,20}$').hasMatch(_dialNumber)) {
+      return SelectableText(number, style: TextStyle(color: accent, fontWeight: FontWeight.w800));
+    }
+    return Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      OutlinedButton.icon(
+        onPressed: () => _dial(context),
+        icon: const Icon(Icons.call_outlined),
+        label: Text(number, style: TextStyle(color: accent, fontWeight: FontWeight.w800)),
+      ),
+      IconButton(tooltip: 'Copy number', icon: const Icon(Icons.copy_outlined), onPressed: () async {
+        await Clipboard.setData(ClipboardData(text: _dialNumber));
+        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied')));
+      }),
+    ]);
   }
 }
 

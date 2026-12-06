@@ -13,15 +13,13 @@ void main() {
   group('TabangNow global role access matrix', () {
     test('admin navigation stays administrative', () {
       final modules = visible(AppRole.admin);
+      expect(modules, isNot(contains(AppModuleId.officialRoster)));
 
       expect(
         modules,
         containsAll(<AppModuleId>{
           AppModuleId.dashboard,
           AppModuleId.incidents,
-          AppModuleId.tanodAlerts,
-          AppModuleId.tanodRoster,
-          AppModuleId.tanodTasks,
           AppModuleId.announcements,
           AppModuleId.emergencyHotlines,
           AppModuleId.residentComplaints,
@@ -38,39 +36,26 @@ void main() {
 
       expect(modules, contains(AppModuleId.dashboard));
       expect(modules, contains(AppModuleId.incidents));
-      expect(modules, contains(AppModuleId.tanodRoster));
+      expect(modules, contains(AppModuleId.officialRoster));
       expect(modules, contains(AppModuleId.announcements));
       expect(modules, contains(AppModuleId.emergencyHotlines));
       expect(modules, contains(AppModuleId.residentComplaints));
       expect(modules, contains(AppModuleId.barangayMap));
 
-      expect(modules, isNot(contains(AppModuleId.tanodAlerts)));
-      expect(modules, isNot(contains(AppModuleId.tanodTasks)));
       expect(modules, isNot(contains(AppModuleId.reports)));
       expect(modules, isNot(contains(AppModuleId.userManagement)));
       expect(modules, isNot(contains(AppModuleId.activityLogs)));
     });
 
-    test('tanod sees operational modules only', () {
-      final modules = visible(AppRole.tanod);
-
-      expect(
-        modules,
-        containsAll(<AppModuleId>{
-          AppModuleId.dashboard,
-          AppModuleId.tanodAlerts,
-          AppModuleId.tanodTasks,
-          AppModuleId.incidents,
-          AppModuleId.announcements,
-          AppModuleId.emergencyHotlines,
-        }),
-      );
-
-      expect(modules, isNot(contains(AppModuleId.tanodRoster)));
-      expect(modules, isNot(contains(AppModuleId.residentComplaints)));
-      expect(modules, isNot(contains(AppModuleId.distressSignal)));
-      expect(modules, isNot(contains(AppModuleId.barangayMap)));
-      expect(modules, isNot(contains(AppModuleId.userManagement)));
+    test('retired role cannot access any module or capability', () {
+      expect(visible(AppRole.tanod), isEmpty);
+      expect(AppRole.tanod.isSupported, isFalse);
+      for (final capability in AppCapability.values) {
+        expect(AppCapabilities.forRole(AppRole.tanod).allows(capability), isFalse);
+      }
+      for (final module in AppModuleId.values) {
+        expect(ModuleRegistry.canAccess(AppRole.tanod, module), isFalse);
+      }
     });
 
     test('resident stays resident-scoped', () {
@@ -87,9 +72,9 @@ void main() {
         }),
       );
 
-      expect(modules, isNot(contains(AppModuleId.tanodAlerts)));
-      expect(modules, isNot(contains(AppModuleId.tanodRoster)));
-      expect(modules, isNot(contains(AppModuleId.tanodTasks)));
+      expect(modules, contains(AppModuleId.distressSignal));
+      expect(AppCapabilities.forRole(AppRole.resident).allows(AppCapability.manageDistressSignal), isFalse);
+      expect(modules, isNot(contains(AppModuleId.officialRoster)));
       expect(modules, isNot(contains(AppModuleId.barangayMap)));
       expect(modules, isNot(contains(AppModuleId.reports)));
       expect(modules, isNot(contains(AppModuleId.userManagement)));
@@ -110,7 +95,7 @@ void main() {
       expect(official.allows(AppCapability.escalateIncident), isTrue);
 
       expect(tanod.allows(AppCapability.createIncident), isFalse);
-      expect(tanod.allows(AppCapability.updateIncident), isTrue);
+      expect(tanod.allows(AppCapability.updateIncident), isFalse);
       expect(tanod.allows(AppCapability.assignIncident), isFalse);
 
       expect(resident.allows(AppCapability.createIncident), isTrue);

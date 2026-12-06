@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/global_theme_controller.dart';
+import '../core/app_role.dart';
 
 import '../services/auth_service.dart';
 import '../widgets/admin_mfa_code_prompt.dart';
@@ -49,6 +50,19 @@ class _AuthGateState extends State<AuthGate> {
     );
   }
 
+  Future<void> _ensureSupportedRole(Map<String, dynamic> user) async {
+    final role = AppRoleX.fromRaw(user['role']);
+    if (role.isSupported) return;
+    try {
+      await _authService.logout();
+    } catch (_) {
+      await _authService.clearToken();
+    }
+    throw const AuthException(
+      'This account role is no longer supported. Contact DERU for account review.',
+    );
+  }
+
   Future<void> _restoreSession() async {
     try {
       final token = await _authService.getToken();
@@ -70,6 +84,8 @@ class _AuthGateState extends State<AuthGate> {
       if (rawUser is Map) {
         final user = Map<String, dynamic>.from(rawUser);
 
+        await _ensureSupportedRole(user);
+        if (!mounted) return;
         _applyUserTheme(user);
 
         setState(() {
@@ -80,6 +96,9 @@ class _AuthGateState extends State<AuthGate> {
       }
 
       await _authService.clearToken();
+    } on AuthException catch (exception) {
+      await _authService.clearToken();
+      if (mounted) setState(() => _loginError = exception.userMessage);
     } catch (_) {
       await _authService.clearToken();
     }
@@ -137,6 +156,8 @@ class _AuthGateState extends State<AuthGate> {
 
       final user = Map<String, dynamic>.from(rawUser);
 
+      await _ensureSupportedRole(user);
+      if (!mounted) return;
       _applyUserTheme(user);
 
       setState(() {

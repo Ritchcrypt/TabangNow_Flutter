@@ -53,7 +53,7 @@ Future<void> _showManager(WidgetTester tester, _FakeDaoNewsService service) asyn
       ),
     ),
   ));
-  await tester.tap(find.text('Manage external news links (Admin only)'));
+  await tester.tap(find.text('News'));
   await tester.pumpAndSettle();
   await tester.ensureVisible(find.text('Edit').first);
   await tester.tap(find.text('Edit').first);

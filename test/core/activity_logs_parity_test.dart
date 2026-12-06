@@ -174,7 +174,7 @@ void main() {
   );
 
   test(
-    'Global account footer replicates clickable profile menu with icons and dev session action',
+    'Header account menu retains profile and logout actions',
     () {
       final footer = File(
         'lib/widgets/global_account_footer.dart',
@@ -182,11 +182,12 @@ void main() {
 
       for (final marker in <String>[
         'GlobalAccountFooter',
-        'Icons.more_horiz_rounded',
-        'Icons.person_outline_rounded',
+        'PopupMenuButton<_AccountMenuAction>',
+        "tooltip: 'Account profile'",
+        'Icons.person_outline',
         "'Profile'",
-        'Icons.restart_alt_rounded',
-        'Restart Dev Session',
+        'Icons.logout',
+        'widget.onSessionAction()',
       ]) {
         expect(
           footer,
@@ -198,6 +199,14 @@ void main() {
       final home = File('lib/screens/home_screen.dart').readAsStringSync();
 
       expect(home, contains('_openAccountProfile'));
+      final appBar = home.indexOf('appBar: AppBar(');
+      final body = home.indexOf('body: SafeArea(', appBar);
+      expect(appBar, greaterThanOrEqualTo(0));
+      expect(body, greaterThan(appBar));
+      final header = home.substring(appBar, body);
+      expect(header, contains('GlobalAccountFooter('));
+      expect(header, contains("sessionActionLabel: 'Log out'"));
+      expect(RegExp(r'GlobalAccountFooter\(').allMatches(home), hasLength(1));
 
       final profileStart = home.indexOf(
         'Future<void> _openAccountProfile() async {',
