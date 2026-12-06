@@ -10,7 +10,7 @@ Map<String, dynamic> pulse(int time, List<Map<String, dynamic>> events) => {
 };
 void main() {
   test('old history stays quiet, every new eligible event is returned once', () {
-    final cursor = MobileAudioPulse();
+    final cursor = MobileAudioPulse(startupElapsedMs: () => 0);
     final old = event('old', 999);
     expect(cursor.consume(pulse(11000, [old])), isEmpty);
     final first = event('first', 11001);
@@ -20,19 +20,25 @@ void main() {
     expect(cursor.consume(pulse(11005, [event('renewed', 11005)])), hasLength(1));
   });
   test('an event inserted after initial server-time sample is not swallowed', () {
-    final cursor = MobileAudioPulse();
+    final cursor = MobileAudioPulse(startupElapsedMs: () => 0);
     final fresh = event('concurrent', 11001);
     expect(cursor.consume(pulse(11000, [event('old', 999), fresh])), [fresh]);
     expect(cursor.consume(pulse(11002, [fresh])), isEmpty);
   });
   test('startup overlap catches events immediately before the first pulse', () {
-    final cursor = MobileAudioPulse();
+    final cursor = MobileAudioPulse(startupElapsedMs: () => 0);
     final fresh = event('startup', 10999);
     expect(cursor.consume(pulse(11000, [fresh])), [fresh]);
     expect(cursor.consume(pulse(11001, [fresh])), isEmpty);
   });
+  test('slow startup does not silently discard a recent alert', () {
+    final cursor = MobileAudioPulse(startupElapsedMs: () => 30000);
+    final duringStartup = event('startup-delay', 30000);
+    expect(cursor.consume(pulse(60000, [duringStartup])), [duringStartup]);
+    expect(cursor.consume(pulse(60001, [duringStartup])), isEmpty);
+  });
   test('failed local presentation can retry once without replaying history', () {
-    final cursor = MobileAudioPulse();
+    final cursor = MobileAudioPulse(startupElapsedMs: () => 0);
     cursor.consume(pulse(1000, []));
     final pending = event('retry', 1001);
     expect(cursor.consume(pulse(1002, [pending])), [pending]);
@@ -42,7 +48,7 @@ void main() {
     expect(cursor.consume(pulse(1004, [pending])), isEmpty);
   });
   test('silent, own receipts, invalid and pre-session events are excluded', () {
-    final cursor = MobileAudioPulse();
+    final cursor = MobileAudioPulse(startupElapsedMs: () => 0);
     expect(cursor.consume({}), isEmpty);
     cursor.consume(pulse(11000, []));
     expect(cursor.consume(pulse(11005, [

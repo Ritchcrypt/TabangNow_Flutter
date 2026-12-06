@@ -59,6 +59,7 @@ class TabangNowNotificationAlert {
   static const Duration _minimumAudibleGap = Duration(seconds: 2);
   static const Duration _criticalStateGrace = Duration(seconds: 5);
   static const Duration _criticalStateMaxAge = Duration(minutes: 5);
+  static const Duration _criticalRearmGap = Duration(seconds: 30);
 
   static const String _arbiterStateFileName =
       'tabangnow_notification_alert_arbiter_v1.json';
@@ -652,7 +653,16 @@ class TabangNowNotificationAlert {
       if (tier == TabangNowAlertTier.critical) {
         if (state.criticalActive) {
           state.criticalCount += 1;
-          // Do not extend a stale reservation just because another event arrived.
+          // Android can stop FLAG_INSISTENT audio when its shade is opened
+          // while leaving the notification posted. A genuinely new Code Red
+          // may re-arm the same ID after a bounded gap, never stack alarms.
+          if (systemCriticalActive == true && criticalAge != null &&
+              criticalAge >= _criticalRearmGap.inMilliseconds) {
+            state.criticalUpdatedAtMs = now;
+            state.lastAudibleTier = 'critical';
+            state.lastAudibleAtMs = now;
+            return _AlertDecision(audible: true, reservedAtMs: now);
+          }
           return const _AlertDecision(audible: false);
         }
 
@@ -884,7 +894,7 @@ class TabangNowNotificationAlert {
           autoCancel: true,
         )),
       );
-      await Future<void>.delayed(const Duration(seconds: 4));
+      await Future<void>.delayed(const Duration(seconds: 17));
       return 'Preview posted. If silent, check Android channel volume and Do Not Disturb.';
     } catch (error) {
       return 'Preview failed: ${error.runtimeType}';
@@ -946,38 +956,75 @@ class TabangNowNotificationAlert {
       return TabangNowAlertTier.silent;
     }
 
-    // Authoritative shared list with Laravel's FirebasePushService.
-    // App-side override protects against older deployed servers that still
-    // send Moderate/Low for these user-approved Code Red event categories.
+    // A reused server notification row can have an earlier, distinct event.
+    // Its stored tier is authoritative for that earlier UUID only; the current
+    // event follows the operational class below. Suppression still wins.
+    if (data['audio_policy']?.toString() == '2' &&
+        data['audio_retained']?.toString() == '1') {
+      switch (data['alert_tier']?.toString().trim().toLowerCase()) {
+        case 'critical':
+          return TabangNowAlertTier.critical;
+        case 'moderate':
+          return TabangNowAlertTier.moderate;
+        case 'low':
+          return TabangNowAlertTier.low;
+      }
+    }
+
+    // Keep this policy aligned with Laravel's operationalTier. Status updates
+    // never acquire the repeating emergency alarm, even from a stale server.
     const codeRedTypes = <String>{
       'announcement',
       'calamity',
       'mobile_emergency',
-      'mobile_emergency_acknowledged',
-      'mobile_emergency_resolved',
       'emergency',
       'incident',
       'incident_reported',
       'incident_message',
-      'incident_update',
-      'incident_updated',
-      'incident_status_update',
       'assigned_incident',
       'incident_assigned',
       'new_assigned_incident',
       'dispatch',
       'escalation',
+    };
+    const moderateTypes = <String>{
+      'staff_chat',
+      'incident_update',
+      'incident_updated',
+      'incident_status_update',
+      'mobile_emergency_acknowledged',
       'tanod_alert',
       'tanod_task',
       'tanod_task_assigned',
       'task_assigned',
+    };
+    const lowTypes = <String>{
+      'mobile_emergency_resolved',
+      'status_update',
+      'resolved',
       'tanod_task_update',
       'tanod_task_response',
       'task_update',
     };
+    const silentTypes = <String>{
+      'mobile_emergency_received',
+      'case_created',
+      'case_updated',
+      'case_deleted',
+      'system',
+    };
 
     if (codeRedTypes.contains(type)) {
       return TabangNowAlertTier.critical;
+    }
+    if (moderateTypes.contains(type)) {
+      return TabangNowAlertTier.moderate;
+    }
+    if (lowTypes.contains(type)) {
+      return TabangNowAlertTier.low;
+    }
+    if (silentTypes.contains(type)) {
+      return TabangNowAlertTier.silent;
     }
 
     final explicitTier = (data['alert_tier']?.toString() ?? '')

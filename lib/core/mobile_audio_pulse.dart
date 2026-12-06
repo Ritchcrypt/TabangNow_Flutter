@@ -1,5 +1,14 @@
 class MobileAudioPulse {
   static const int _windowMs = 5 * 60 * 1000;
+  MobileAudioPulse({int Function()? startupElapsedMs})
+    : _startupElapsedMs = startupElapsedMs ?? _elapsedClock();
+
+  static int Function() _elapsedClock() {
+    final stopwatch = Stopwatch()..start();
+    return () => stopwatch.elapsedMilliseconds;
+  }
+
+  final int Function() _startupElapsedMs;
   int? _startedAt;
   final Map<String, int> _seen = <String, int>{};
   final Map<String, int> _retryCounts = <String, int>{};
@@ -10,7 +19,8 @@ class MobileAudioPulse {
     final now = _integer(data['audio_server_time_ms']);
     final raw = data['mobile_audio_events'];
     if (now <= 0 || raw is! List) return const [];
-    _startedAt ??= now - 10000;
+    final overlap = (10000 + _startupElapsedMs()).clamp(10000, _windowMs).toInt();
+    _startedAt ??= now - overlap;
     _seen.removeWhere((_, issued) => issued < now - _windowMs);
     _retryCounts.removeWhere((key, _) => !_seen.containsKey(key));
     final events = <Map<String, dynamic>>[];

@@ -139,12 +139,7 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
           ? Map<String, dynamic>.from(raw)
           : <String, dynamic>{};
 
-      final initialAudio = _audioPulse.consume(data);
-      for (final event in initialAudio) {
-        if (mounted && !_bellOpen) {
-          unawaited(_playPulseAudio(event));
-        }
-      }
+      _deliverPulseAudio(data);
       _latestId = _asInt(data['latest_notification_id']);
       _latestEmergencyId = _asInt(data['latest_emergency_notification_id']);
       _pulseInitialized = true;
@@ -195,19 +190,7 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
           ? Map<String, dynamic>.from(raw)
           : <String, dynamic>{};
 
-      final audio = _audioPulse.consume(data);
-      if (audio.isNotEmpty) {
-        debugPrint('[TabangNow Audio] Poll received ${audio.length} eligible events; bellOpen=$_bellOpen');
-      } else if (data['mobile_audio_events'] is! List) {
-        debugPrint('[TabangNow Audio] Server does not expose mobile audio events');
-      }
-      final lifecycleNow = WidgetsBinding.instance.lifecycleState;
-      if (mounted && !_bellOpen &&
-          (lifecycleNow == null || lifecycleNow == AppLifecycleState.resumed)) {
-        for (final event in audio) {
-          unawaited(_playPulseAudio(event));
-        }
-      }
+      _deliverPulseAudio(data);
 
       final latest = _asInt(data['latest_notification_id']);
       final latestEmergency = _asInt(data['latest_emergency_notification_id']);
@@ -261,13 +244,25 @@ class _GlobalNotificationBellState extends State<GlobalNotificationBell> {
     }
   }
 
+  void _deliverPulseAudio(Map<String, dynamic> data) {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (!mounted || (lifecycle != null && lifecycle != AppLifecycleState.resumed)) {
+      return;
+    }
+    // Consume only when playback can be dispatched. Opening the bell stops an
+    // existing alarm; it must not silently consume new recipient events.
+    for (final event in _audioPulse.consume(data)) {
+      unawaited(_playPulseAudio(event));
+    }
+  }
+
   Future<void> _playPulseAudio(Map<String, dynamic> event) async {
-    if (!mounted || _bellOpen) return;
+    if (!mounted) return;
     try {
-      // The same persistent event arbiter also handles Firebase deliveries.
+      // Firebase and polling share the persistent event arbiter.
       await TabangNowNotificationAlert.showFromData(event);
     } catch (error) {
-      if (mounted && !_bellOpen) {
+      if (mounted) {
         _audioPulse.retryFailed(event);
       }
       debugPrint('[TabangNow Pulse audio] ${error.runtimeType}');
