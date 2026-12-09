@@ -18,6 +18,7 @@ enum AppCapability {
 
   viewAnnouncements,
   manageAnnouncements,
+  postAnnouncement,
 
   viewEmergencyHotlines,
   manageEmergencyHotlines,
@@ -126,6 +127,23 @@ class AppCapabilities {
           AppCapability.viewResidentComplaints,
           AppCapability.processResidentComplaint,
 
+          AppCapability.viewBarangayMap,
+          AppCapability.manageBarangays,
+        });
+
+      case AppRole.deru:
+        return const AppCapabilitySet(<AppCapability>{
+          AppCapability.viewDashboard,
+          AppCapability.viewIncidents,
+          AppCapability.createIncident,
+          AppCapability.updateIncident,
+          AppCapability.addIncidentMessage,
+          AppCapability.escalateIncident,
+          AppCapability.manageDistressSignal,
+          AppCapability.viewOfficialRoster,
+          AppCapability.manageOfficialDuty,
+          AppCapability.viewAnnouncements,
+          AppCapability.viewEmergencyHotlines,
           AppCapability.viewBarangayMap,
           AppCapability.manageBarangays,
         });

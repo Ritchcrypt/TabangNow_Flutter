@@ -9,8 +9,11 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
+import '../widgets/dao_boundary_layer.dart';
+
 import '../services/auth_service.dart';
 import '../services/incident_service.dart';
+import '../services/current_location_service.dart';
 import 'photo_capture_screen.dart';
 
 class ReportIncidentScreen extends StatefulWidget {
@@ -39,6 +42,46 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
   bool _loading = true;
   bool _submitting = false;
   bool _mapSearching = false;
+  bool _locating = false;
+  bool _gpsPin = false;
+  int _gpsSequence = 0;
+
+  Future<void> _useCurrentLocation() async {
+    if (_locating || _submitting || !_mapReady) return;
+    final sequence = ++_gpsSequence;
+    setState(() { _locating = true; _mapStatus = 'Finding your current location…'; });
+    bool current() => mounted && sequence == _gpsSequence && !_submitting;
+    try {
+      final service = CurrentLocationService(widget.incidentService.authService);
+      final position = await service.acquire();
+      if (!current()) return;
+      final point = LatLng(position.latitude, position.longitude);
+      final accuracy = position.accuracy.ceil();
+      if (position.accuracy > 1000) {
+        _mapController.move(point, 12);
+        setState(() => _mapStatus = 'Device location is approximate (±$accuracy m). Tap the actual incident location on the map.');
+        return;
+      }
+      final prefix = position.accuracy > 75 ? 'Approximate location pinned (±$accuracy m). Verify the pin. ' : 'Current location pinned. ';
+      _placePin(point, message: '${prefix}Finding barangay…', moveMap: true, gps: true);
+      if (position.accuracy > 75) _mapController.move(point, 15);
+      final match = await service.suggestBarangay(position);
+      if (!current()) return;
+      final id = int.tryParse(match?['id']?.toString() ?? '');
+      setState(() {
+        if (id != null && _containsId(_barangays, id)) {
+          _barangayId = id;
+          _mapStatus = '${prefix}Review suggested barangay: ${match?['name']}.';
+        } else {
+          _mapStatus = '${prefix}Select or verify the barangay manually.';
+        }
+      });
+    } catch (_) {
+      if (current()) setState(() => _mapStatus = 'Current location unavailable. Check permission or pin manually.');
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
   bool _showAddBarangayPanel = false;
   bool _addingBarangay = false;
   String? _barangayAddError;
@@ -480,8 +523,11 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
     LatLng point, {
     String message = 'Location pinned.',
     bool moveMap = false,
+    bool gps = false,
   }) {
+    if (!gps) ++_gpsSequence;
     setState(() {
+      _gpsPin = gps;
       ++_centerSequence;
       _selectedPoint = point;
       _mapSearching = false;
@@ -494,7 +540,9 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
   }
 
   void _clearPin() {
+    ++_gpsSequence;
     setState(() {
+      _gpsPin = false;
       ++_centerSequence;
       _selectedPoint = null;
       _mapSearching = false;
@@ -561,7 +609,12 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
   }
 
   void _selectBarangay(int? value) {
+    ++_gpsSequence;
     ++_centerSequence;
+    if (_gpsPin && _selectedPoint != null) {
+      setState(() { _barangayId = value; _mapStatus = 'Current location pinned. Verify the selected barangay.'; });
+      return;
+    }
     setState(() {
       _barangayId = value;
       _selectedPoint = null;
@@ -572,6 +625,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
   }
 
   Future<void> _submit() async {
+    if (_locating || _submitting) return;
     if (!_formKey.currentState!.validate()) {
       return;
     }
@@ -885,7 +939,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
                 ),
                 SizedBox(height: 4),
                 Text(
-                  'Pending assessment by DERU.',
+                  'Pending assessment by Admin.',
                 ),
               ],
             ),
@@ -1047,6 +1101,11 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
           validator: (value) => value == null ? 'Select a barangay.' : null,
         ),
         const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: _locating || _submitting ? null : _useCurrentLocation,
+          icon: const Icon(Icons.my_location),
+          label: const Text('Use My Current Location'),
+        ),
         Row(children: [
           const Expanded(child: Text('Pin Incident Location', style: TextStyle(fontWeight: FontWeight.w600))),
           if (_mapSearching) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
@@ -1080,6 +1139,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
                   urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                   userAgentPackageName: _osmUserAgentPackage,
                 ),
+                const DaoBoundaryLayer(),
                 if (_selectedPoint != null)
                   MarkerLayer(
                     markers: <Marker>[
@@ -1108,6 +1168,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
                   ),
                 const RichAttributionWidget(
                   attributions: <SourceAttribution>[
+                TextSourceAttribution(DaoBoundaryLayer.attribution),
                     TextSourceAttribution('OpenStreetMap contributors'),
                   ],
                 ),

@@ -24,7 +24,8 @@ class DistressSignalScreen extends StatefulWidget {
 class _DistressSignalScreenState extends State<DistressSignalScreen> {
   late final DistressSignalService _service;
   bool get _resident => AppRoleX.fromRaw(widget.user['role']?.toString() ?? '') == AppRole.resident;
-  bool get _deru => AppRoleX.fromRaw(widget.user['role']?.toString() ?? '') == AppRole.admin;
+  bool get _canDelete => !_resident;
+  bool get _admin => AppRoleX.fromRaw(widget.user['role']?.toString() ?? '') == AppRole.admin;
 
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
@@ -351,7 +352,7 @@ class _DistressSignalScreenState extends State<DistressSignalScreen> {
         children: <Widget>[
           Row(children: [
             Expanded(child: Text('Distress Signal', style: theme.textTheme.headlineSmall)),
-            if (_deru) IconButton(
+            if (_admin) IconButton(
               tooltip: 'Manage emergency types',
               icon: const Icon(Icons.settings_outlined),
               onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
@@ -424,7 +425,7 @@ class _DistressSignalScreenState extends State<DistressSignalScreen> {
             },
           ),
           const SizedBox(height: 12),
-          if (!_resident && _alerts.isNotEmpty && _query.isEmpty && _status.isEmpty) ...<Widget>[
+          if (_canDelete && _alerts.isNotEmpty && _query.isEmpty && _status.isEmpty) ...<Widget>[
             Align(
               alignment: Alignment.centerRight,
               child: OutlinedButton.icon(
@@ -470,7 +471,7 @@ class _DistressSignalScreenState extends State<DistressSignalScreen> {
                       _open(alert);
                     }
                   },
-                  onDelete: _resident ? null : () => _deleteAlert(alert),
+                  onDelete: _canDelete ? () => _deleteAlert(alert) : null,
                 ),
               ),
             ),

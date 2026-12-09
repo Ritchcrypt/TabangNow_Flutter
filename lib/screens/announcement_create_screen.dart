@@ -17,6 +17,7 @@ class AnnouncementCreateScreen extends StatefulWidget {
     required this.presets,
     required this.canManagePresets,
     required this.canAttachPhoto,
+    this.canActivateCalamityMode = true,
   });
 
   final AnnouncementService service;
@@ -27,6 +28,7 @@ class AnnouncementCreateScreen extends StatefulWidget {
   final List<Map<String, dynamic>> presets;
   final bool canManagePresets;
   final bool canAttachPhoto;
+  final bool canActivateCalamityMode;
 
   @override
   State<AnnouncementCreateScreen> createState() =>
@@ -42,7 +44,75 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
   String _presetKey = 'custom';
   late List<Map<String, dynamic>> _presets;
   bool _managing = false;
-  String _audience = 'everyone';
+  bool _quickMode = true;
+
+  static const _builtInQuickOptions = <(String, String, IconData)>[
+    ('quick-fire', 'Fire', Icons.local_fire_department),
+    ('quick-flood', 'Flood', Icons.water),
+    ('quick-typhoon', 'Typhoon', Icons.air),
+    ('quick-earthquake', 'Earthquake', Icons.show_chart),
+    ('quick-medical', 'Medical', Icons.medical_services),
+    ('quick-other', 'Other Emergency', Icons.warning_amber),
+  ];
+
+  static const _iconChoices = <String, (String, IconData)>{
+    'fire': ('Fire', Icons.local_fire_department), 'flood': ('Flood', Icons.water),
+    'wind': ('Wind', Icons.air), 'quake': ('Earthquake', Icons.show_chart),
+    'medical': ('Medical', Icons.medical_services), 'warning': ('Warning', Icons.warning_amber),
+    'bolt': ('Power outage', Icons.bolt), 'road': ('Road hazard', Icons.directions_car),
+    'shield': ('Security', Icons.shield), 'home': ('Evacuation', Icons.home),
+    'cloud': ('Severe weather', Icons.cloud), 'bell': ('General alert', Icons.notifications),
+    'truck': ('Transport', Icons.local_shipping), 'tree': ('Fallen tree', Icons.park),
+  };
+  final Set<String> _quickSelected = <String>{};
+  List<(String, String, IconData)> get _quickOptions => [
+    ..._builtInQuickOptions,
+    for (final row in _presets)
+      if (row['quick_enabled'] == true)
+        (row['value'].toString(), row['title'].toString(),
+          _iconChoices[row['quick_icon']]?.$2 ?? Icons.warning_amber),
+  ];
+
+  bool get _validAudience => _audience != 'tanod' &&
+      widget.audiences.any((option) => option['value'] == _audience);
+  bool get _quickReady => !_saving && !_managing && _validAudience &&
+      _selectedBarangayIds.isNotEmpty;
+  void _toggleQuick(String key) {
+    if (_saving || _managing) return;
+    if (!_quickSelected.contains(key) && _quickSelected.length >= 6) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Select up to six emergency types per broadcast.')));
+      return;
+    }
+    setState(() {
+      if (!_quickSelected.remove(key)) _quickSelected.add(key);
+    });
+  }
+  void _pressQuick(String key) {
+    if (_quickSelected.isNotEmpty) { _toggleQuick(key); return; }
+    _sendQuick([key]);
+  }
+  Future<void> _sendQuick(List<String> keys) async {
+    final valid = _quickOptions.map((item) => item.$1).toSet();
+    if (!_quickMode || !_quickReady || keys.isEmpty || keys.length > 6 || keys.toSet().length != keys.length || !keys.every(valid.contains)) return;
+    final targets = _selectedBarangayIds.toList()..sort();
+    setState(() { _saving = true; _barangayError = null; });
+    try {
+      final response = await widget.service.create(
+        title: '', content: '', presetKey: 'quick-combined', category: 'emergency',
+        priority: 'emergency', audience: _audience, barangayIds: targets,
+        calamityMode: false, showInWeatherFeed: false, quickAnnouncementKeys: keys,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(response['message']?.toString() ?? 'Emergency announcement posted.');
+    } catch (exception) {
+      if (!mounted) return;
+      setState(() { _saving = false; });
+      ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(
+        content: Text('Could not confirm delivery. Check announcement history before retrying. ${exception.toString().replaceFirst('AuthException: ', '')}'),
+      ));
+    }
+  }
+  String _audience = 'residents';
 
   bool _calamityMode = false;
   bool _showInWeatherFeed = false;
@@ -50,14 +120,13 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
   PlatformFile? _photo;
   final Set<int> _selectedBarangayIds = <int>{};
   String? _barangayError;
-
   @override
   void initState() {
     super.initState();
 
     _presets = List<Map<String, dynamic>>.of(widget.presets);
 
-    _audience = _initial(widget.audiences, 'everyone');
+    _audience = _initial(widget.audiences.where((row) => row['value'] != 'tanod').toList(), 'residents');
   }
 
   @override
@@ -112,7 +181,12 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
   }
 
   Future<void> _save() async {
-    if (_saving || _managing || !_formKey.currentState!.validate()) {
+    if (_quickMode || _saving || _managing || !_formKey.currentState!.validate()) {
+      return;
+    }
+
+    if (!_calamityMode && !_validAudience) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Select a valid audience.')));
       return;
     }
 
@@ -178,22 +252,37 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
     _contentController.text = row['content'].toString();
   }
 
-  Future<void> _addPreset() async {
-    final title = TextEditingController();
-    final content = TextEditingController();
-    final result = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
-      title: const Text('Add announcement template'),
+  Future<void> _addPreset({bool edit = false}) async {
+    final matches = _presets.where((row) => row['value'] == _presetKey);
+    final current = edit && matches.isNotEmpty ? matches.first : null;
+    final title = TextEditingController(text: current?['title']?.toString() ?? '');
+    final content = TextEditingController(text: current?['content']?.toString() ?? '');
+    bool quickEnabled = current?['quick_enabled'] == true;
+    String quickIcon = current?['quick_icon']?.toString() ?? 'warning';
+    if (!_iconChoices.containsKey(quickIcon)) quickIcon = 'warning';
+    final result = await showDialog<bool>(context: context, builder: (dialogContext) => StatefulBuilder(
+      builder: (context, update) => AlertDialog(
+      title: Text(edit ? 'Update announcement template' : 'Add announcement template'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: title, maxLength: 255, decoration: const InputDecoration(labelText: 'Announcement name')),
+        TextField(controller: title, readOnly: edit, maxLength: 255, decoration: const InputDecoration(labelText: 'Announcement name')),
         TextField(controller: content, maxLength: 5000, maxLines: 4, decoration: const InputDecoration(labelText: 'Description')),
+        CheckboxListTile(contentPadding: EdgeInsets.zero, title: const Text('Include in Quick Announcements'), value: quickEnabled,
+          onChanged: (value) => update(() => quickEnabled = value == true)),
+        Wrap(spacing: 4, runSpacing: 4, children: [
+          for (final icon in _iconChoices.entries)
+            Tooltip(message: icon.value.$1, child: ChoiceChip(label: Icon(icon.value.$2, semanticLabel: icon.value.$1),
+              selected: quickIcon == icon.key, onSelected: (_) => update(() => quickIcon = icon.key))),
+        ]),
+        Text('Icon: ${_iconChoices[quickIcon]!.$1}'),
+        if (quickEnabled) const Text('Quick templates: up to 80 title characters and 650 message characters.'),
       ])),
       actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
         FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Save'))],
-    ));
+    )));
     final name = title.text.trim(); final description = content.text.trim();
     title.dispose(); content.dispose();
     if (!mounted || result != true) return;
-    await _changePreset(action: 'save', title: name, content: description);
+    await _changePreset(action: 'save', title: name, content: description, quickEnabled: quickEnabled, quickIcon: quickIcon);
   }
 
   Future<void> _removePreset() async {
@@ -208,13 +297,14 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
     await _changePreset(action: 'remove', key: key);
   }
 
-  Future<void> _changePreset({required String action, String? key, String? title, String? content}) async {
+  Future<void> _changePreset({required String action, String? key, String? title, String? content, bool? quickEnabled, String? quickIcon}) async {
     setState(() => _managing = true);
     try {
-      final items = await widget.service.managePresets(action: action, key: key, title: title, content: content);
+      final items = await widget.service.managePresets(action: action, key: key, title: title, content: content, quickEnabled: quickEnabled, quickIcon: quickIcon);
       if (!mounted) return;
       setState(() {
         _presets = items;
+        _quickSelected.removeWhere((key) => !_quickOptions.any((item) => item.$1 == key));
         if (!items.any((row) => row['value'] == _presetKey)) _presetKey = 'custom';
         if (action == 'save') {
           final matching = items.where((row) => row['title'].toString().toLowerCase() == title?.toLowerCase());
@@ -243,6 +333,78 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
             _Surface(
               child: Column(
                 children: <Widget>[
+                  Row(children: [
+                    Expanded(child: Text(_quickMode ? 'Quick Emergency Broadcast' : 'Custom Announcement',
+                      style: Theme.of(context).textTheme.titleMedium)),
+                    TextButton(onPressed: _saving || _managing ? null : () => setState(() => _quickMode = !_quickMode),
+                      child: Text(_quickMode ? 'Custom' : 'Quick')),
+                  ]),
+                  const SizedBox(height: 12),
+                  if (_quickMode) ...[
+                    LayoutBuilder(builder: (context, constraints) {
+                      final columns = constraints.maxWidth >= 360 ? 3 : 2;
+                      final width = (constraints.maxWidth - (columns - 1) * 8) / columns;
+                      return Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final option in _quickOptions)
+                          SizedBox(
+                            width: width,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                border: Border.all(color: _quickSelected.contains(option.$1)
+                                    ? Theme.of(context).colorScheme.error
+                                    : palette.border),
+                                borderRadius: BorderRadius.circular(12),
+                                color: _quickSelected.contains(option.$1)
+                                    ? Theme.of(context).colorScheme.errorContainer : null,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Align(alignment: Alignment.centerLeft, child: Semantics(
+                                    label: 'Select ${option.$2} for combined announcement',
+                                    child: Checkbox(
+                                      key: ValueKey('quick-checkbox-${option.$1}'),
+                                      visualDensity: VisualDensity.compact,
+                                      value: _quickSelected.contains(option.$1),
+                                      onChanged: _saving || _managing ? null : (_) => _toggleQuick(option.$1),
+                                    ),
+                                  )),
+                                  OutlinedButton(
+                                    key: ValueKey('quick-card-${option.$1}'),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: Theme.of(context).colorScheme.error,
+                                      minimumSize: const Size(0, 76),
+                                      padding: const EdgeInsets.fromLTRB(6, 8, 6, 12),
+                                      side: BorderSide.none,
+                                      shape: const RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.vertical(bottom: Radius.circular(12)),
+                                      ),
+                                    ),
+                                    onPressed: !_saving && !_managing && (_quickReady || _quickSelected.isNotEmpty) ? () => _pressQuick(option.$1) : null,
+                                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                      Icon(option.$3, size: 26),
+                                      const SizedBox(height: 4),
+                                      Text(option.$2, maxLines: 2, overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)),
+                                    ]),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ]);
+                    }),
+                    if (_quickSelected.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(spacing: 8, children: [
+                        FilledButton(onPressed: _quickReady ? () => _sendQuick(_quickSelected.toList()) : null,
+                          child: Text('Send selected (${_quickSelected.length})')),
+                        TextButton(onPressed: _saving ? null : () => setState(_quickSelected.clear), child: const Text('Clear selection')),
+                      ]),
+                    ],
+                    if (_saving || !_quickReady) Text(_saving ? 'Sending emergency announcement…' : (!_validAudience ? 'Select a valid audience.' : 'Select the intended barangays before sending.')),
+                  ] else ...[
                   DropdownButtonFormField<String>(
                     key: ValueKey(_presetKey),
                     initialValue: _presetKey,
@@ -262,7 +424,8 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
                   ),
                   if (widget.canManagePresets)
                     Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                      IconButton(tooltip: 'Add announcement template', onPressed: _saving || _managing ? null : _addPreset, icon: const Icon(Icons.add)),
+                      IconButton(tooltip: 'Add announcement template', onPressed: _saving || _managing ? null : () => _addPreset(), icon: const Icon(Icons.add)),
+                      IconButton(tooltip: 'Edit selected template', onPressed: _saving || _managing || !_presetKey.startsWith('custom-') ? null : () => _addPreset(edit: true), icon: const Icon(Icons.edit)),
                       IconButton(tooltip: 'Remove selected template', onPressed: _saving || _managing || _presetKey == 'custom' ? null : _removePreset, icon: const Icon(Icons.remove_circle_outline)),
                     ]),
                   if (_presetKey == 'custom') TextFormField(
@@ -299,15 +462,12 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
                     },
                   ),
                   const SizedBox(height: 12),
-                  if (widget.canAttachPhoto) ...[
-                    AnnouncementPhotoPicker(photo: _photo, enabled: !_saving, onChanged: (file) => setState(() => _photo = file)),
-                    const SizedBox(height: 12),
                   ],
                   _Dropdown(
                     label: 'Audience',
-                    value: _calamityMode ? 'everyone' : _audience,
+                    value: !_quickMode && _calamityMode ? 'everyone' : _audience,
                     options: widget.audiences.where((item) => item['value'] != 'tanod').toList(),
-                    enabled: !_saving && !_calamityMode,
+                    enabled: !_saving && !_managing && (_quickMode || !_calamityMode),
                     onChanged: (value) {
                       setState(() {
                         _audience = value;
@@ -318,7 +478,7 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
                   _TargetBarangaysCard(
                     barangays: _barangayChoices,
                     selectedIds: _selectedBarangayIds,
-                    enabled: !_saving,
+                    enabled: !_saving && !_managing,
                     errorText: _barangayError,
                     onSelectAll: _selectAllBarangays,
                     onClear: _clearBarangays,
@@ -336,8 +496,9 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
                       });
                     },
                   ),
+                  if (!_quickMode) ...[
                   const SizedBox(height: 16),
-                  _SettingCard(
+                  if (widget.canActivateCalamityMode) _SettingCard(
                     danger: true,
                     title: '🚨 Activate Calamity Mode',
                     value: _calamityMode,
@@ -363,6 +524,11 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
                             });
                           },
                   ),
+                  const SizedBox(height: 12),
+                  if (widget.canAttachPhoto) ...[
+                    AnnouncementPhotoPicker(photo: _photo, enabled: !_saving, onChanged: (file) => setState(() => _photo = file)),
+                    const SizedBox(height: 12),
+                  ],
                   const SizedBox(height: 20),
                   Row(
                     children: <Widget>[
@@ -377,7 +543,7 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: FilledButton(
-                          onPressed: _saving || _managing ? null : _save,
+                          onPressed: _saving || _managing ? null : () => _save(),
                           child: _saving
                               ? const SizedBox(
                                   width: 18,
@@ -391,6 +557,7 @@ class _AnnouncementCreateScreenState extends State<AnnouncementCreateScreen> {
                       ),
                     ],
                   ),
+                  ],
                 ],
               ),
             ),
@@ -451,6 +618,7 @@ class _Dropdown extends StatelessWidget {
     return DropdownButtonFormField<String>(
       key: ValueKey(effective),
       initialValue: effective,
+      isExpanded: true,
       decoration: InputDecoration(labelText: label),
       items: options
           .map(
@@ -573,21 +741,24 @@ class _TargetBarangaysCard extends StatelessWidget {
             )
           else
             ...barangays.map(
-              (item) => CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: Text(
-                  item.$2,
-                  style: TextStyle(
-                    color: palette.textSoft,
-                    fontWeight: FontWeight.w700,
+              (item) => Material(
+                type: MaterialType.transparency,
+                child: CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(
+                    item.$2,
+                    style: TextStyle(
+                      color: palette.textSoft,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
+                  value: selectedIds.contains(item.$1),
+                  onChanged: enabled
+                      ? (value) => onChanged(item.$1, value == true)
+                      : null,
                 ),
-                value: selectedIds.contains(item.$1),
-                onChanged: enabled
-                    ? (value) => onChanged(item.$1, value == true)
-                    : null,
               ),
             ),
           if (errorText != null) ...<Widget>[

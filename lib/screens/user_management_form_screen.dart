@@ -43,7 +43,8 @@ class _UserManagementFormScreenState extends State<UserManagementFormScreen> {
   bool _showPassword = false;
 
   static const _roleOptions = <Map<String, String>>[
-    {'value': 'admin', 'label': 'DERU'},
+    {'value': 'admin', 'label': 'Admin'},
+    {'value': 'deru', 'label': 'DERU'},
     {'value': 'official', 'label': 'Official'},
     {'value': 'resident', 'label': 'Resident'},
   ];
@@ -222,7 +223,7 @@ class _UserManagementFormScreenState extends State<UserManagementFormScreen> {
                   Text(
                     widget.isEdit
                         ? 'Update account information and access level.'
-                        : 'Create an account for DERU, official, or resident users.',
+                        : 'Create an account for Admin, DERU, official, or resident users.',
                     style: TextStyle(color: palette.textMuted),
                   ),
                 ],
@@ -450,7 +451,7 @@ class _UserManagementFormScreenState extends State<UserManagementFormScreen> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      'Staff accounts are created by DERU only. Public sign-up remains resident-only.',
+                      'Staff accounts are created by Admin only. Public sign-up remains resident-only.',
                       style: TextStyle(
                         color: palette.textSoft,
                         fontSize: 11,

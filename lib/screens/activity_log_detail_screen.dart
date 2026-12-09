@@ -537,6 +537,9 @@ String _text(Object? value, String fallback) {
 
 String _pretty(String value) {
   if (value == 'admin') {
+    return 'Admin';
+  }
+  if (value == 'deru') {
     return 'DERU';
   }
   return value

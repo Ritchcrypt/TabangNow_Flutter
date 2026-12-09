@@ -1,3 +1,5 @@
+import 'dao_boundary_layer.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -33,6 +35,7 @@ class _DistressLiveLocationPanelState extends State<DistressLiveLocationPanel>
   bool _canShare = false;
   bool _satellite = false;
   bool _ended = false;
+  bool _followLive = false;
   String _status = 'Checking live location…';
   List<Map<String, dynamic>> _locations = [];
   final MapController _map = MapController();
@@ -79,8 +82,13 @@ class _DistressLiveLocationPanelState extends State<DistressLiveLocationPanel>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive) return;
     _foreground = state == AppLifecycleState.resumed;
-    if (!_foreground) _stop();
+    if (!_foreground) {
+      _stop();
+    } else {
+      unawaited(_tick());
+    }
   }
 
   @override
@@ -102,6 +110,9 @@ class _DistressLiveLocationPanelState extends State<DistressLiveLocationPanel>
     setState(() { _busy = true; _status = 'Requesting location permission…'; });
     String? session;
     try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        throw StateError('Enable device location services first.');
+      }
       var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
       if (permission != LocationPermission.always && permission != LocationPermission.whileInUse) {
@@ -113,9 +124,9 @@ class _DistressLiveLocationPanelState extends State<DistressLiveLocationPanel>
       await _send(token, session, 'start');
       if (!_visible || _session != session) { await _stopRemote(token, session); return; }
       setState(() { _status = 'Waiting for current GPS location…'; });
-    } catch (_) {
+    } catch (error) {
       if (session != null) { _session = null; await _stopRemote(token, session); }
-      if (mounted) setState(() { _status = 'Unable to start live location.'; });
+      if (mounted) setState(() { _status = error is StateError ? error.message.toString() : 'Unable to start live location. Check connection and retry.'; });
     } finally {
       if (mounted) setState(() { _busy = false; });
     }
@@ -135,13 +146,21 @@ class _DistressLiveLocationPanelState extends State<DistressLiveLocationPanel>
       _token = token;
       final session = _session;
       if (session != null) {
-        final fix = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 8)));
+        Position? fix;
+        try {
+          fix = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 8)));
+        } catch (_) {
+          if (mounted && _session == session) setState(() { _status = 'Waiting for GPS fix…'; });
+        }
         if (!_visible || _session != session || await widget.service.authService.getToken() != token) { _stop(); return; }
         if (!_visible || _session != session) return;
-        final captured = fix.timestamp.millisecondsSinceEpoch ~/ 1000;
-        await _send(token, session, 'position', {'latitude': fix.latitude,
-          'longitude': fix.longitude, 'accuracy': fix.accuracy, 'captured_at': captured});
+        if (fix != null && fix.latitude.isFinite && fix.longitude.isFinite &&
+            fix.accuracy.isFinite && fix.accuracy >= 0 && fix.accuracy <= 100000) {
+          final captured = fix.timestamp.millisecondsSinceEpoch ~/ 1000;
+          await _send(token, session, 'position', {'latitude': fix.latitude,
+            'longitude': fix.longitude, 'accuracy': fix.accuracy, 'captured_at': captured});
+        }
       }
       if (!_visible) return;
       final data = await widget.service.liveLocation(widget.alertId, token);
@@ -170,8 +189,16 @@ class _DistressLiveLocationPanelState extends State<DistressLiveLocationPanel>
         });
       }
       setState(() { _canShare = data['can_share'] == true; _locations = locations;
-        _status = _session != null ? 'Sharing your current location' :
+        _status = _session != null ? (data['own_state'] == 'live' ? 'Sharing your current location' : 'Waiting for GPS fix…') :
           locations.isNotEmpty ? 'Live location available' : 'No live location available'; });
+      if (_followLive && locations.isNotEmpty) {
+        final row = locations.first;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _followLive && _locations.isNotEmpty) {
+            try { _map.move(LatLng((row['latitude'] as num).toDouble(), (row['longitude'] as num).toDouble()), 16); } catch (_) { /* Map may not be attached yet. */ }
+          }
+        });
+      }
     } catch (_) {
       if (mounted) { _stop(); setState(() { _canShare = false; _status = 'Live location unavailable. Reconnecting…'; }); }
     } finally { if (mounted) setState(() { _busy = false; }); }
@@ -190,6 +217,8 @@ class _DistressLiveLocationPanelState extends State<DistressLiveLocationPanel>
           onSelected: (_) => setState(() => _satellite = false)),
         ChoiceChip(label: const Text('Satellite'), selected: _satellite,
           onSelected: (_) => setState(() => _satellite = true)),
+        if (_locations.isNotEmpty) FilterChip(label: const Text('Follow live'), selected: _followLive,
+          onSelected: (value) => setState(() => _followLive = value)),
         if (!widget.resolved && !_ended && (_canShare || _session != null))
           OutlinedButton(onPressed: _session != null ? _stop : (_busy ? null : _start),
             child: Text(_session == null ? 'Share live location' : 'Stop sharing')),
@@ -203,6 +232,7 @@ class _DistressLiveLocationPanelState extends State<DistressLiveLocationPanel>
             ? 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
             : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
             userAgentPackageName: 'ph.tabangnow.dao', maxNativeZoom: 18),
+          const DaoBoundaryLayer(),
           MarkerLayer(markers: [if (recorded != null) Marker(point: recorded, width: 48, height: 48,
             child: const Icon(Icons.location_pin, color: Color(0xFFDC2626), size: 44)),
             for (final row in _locations) Marker(point: LatLng((row['latitude'] as num).toDouble(),
@@ -211,15 +241,25 @@ class _DistressLiveLocationPanelState extends State<DistressLiveLocationPanel>
                 child: Icon(Icons.location_on, color: Theme.of(context).colorScheme.primary, size: 40))),
           ]),
         ]))),
-      Text(_satellite ? 'Imagery © Esri and contributors (recorded imagery)' : '© OpenStreetMap contributors',
+      Text('${_satellite ? 'Imagery © Esri and contributors (recorded imagery)' : '© OpenStreetMap contributors'} · ${DaoBoundaryLayer.attribution}',
         style: Theme.of(context).textTheme.bodySmall),
       ] else const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('No recorded or live location available.')),
       for (final row in _locations) ListTile(dense: true,
         title: Text('${row['role']} · ${row['responder_name']}'),
         subtitle: const Text('Live position'),
-        trailing: IconButton(icon: const Icon(Icons.my_location), tooltip: 'Center live position',
-          onPressed: () => _map.move(LatLng((row['latitude'] as num).toDouble(),
-            (row['longitude'] as num).toDouble()), 16))),
+        trailing: Wrap(children: [
+          IconButton(icon: const Icon(Icons.my_location), tooltip: 'Center live position',
+            onPressed: () => _map.move(LatLng((row['latitude'] as num).toDouble(), (row['longitude'] as num).toDouble()), 16)),
+          IconButton(icon: const Icon(Icons.directions), tooltip: 'Navigate to current live position',
+            onPressed: () async {
+              final target = '${row['latitude']},${row['longitude']}';
+              final uri = Uri.https('www.google.com', '/maps/dir/', {'api':'1', 'destination':target});
+              try {
+                if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+              } catch (_) { /* No navigation app available. */ }
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Unable to open navigation.')));
+            }),
+        ])),
       if (!widget.resolved) const Text('Sharing is optional and stops when you leave this screen. Map tiles are provided by external map services.'),
     ]);
   }

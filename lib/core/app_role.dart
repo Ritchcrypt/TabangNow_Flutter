@@ -1,4 +1,4 @@
-enum AppRole { admin, official, tanod, resident, unknown }
+enum AppRole { admin, deru, official, tanod, resident, unknown }
 
 extension AppRoleX on AppRole {
   static AppRole fromRaw(Object? raw) {
@@ -7,6 +7,8 @@ extension AppRoleX on AppRole {
     switch (value) {
       case 'admin':
         return AppRole.admin;
+      case 'deru':
+        return AppRole.deru;
       case 'official':
       case 'dao':
         return AppRole.official;
@@ -21,12 +23,15 @@ extension AppRoleX on AppRole {
 
   bool get isSupported =>
       this == AppRole.admin ||
+      this == AppRole.deru ||
       this == AppRole.official ||
       this == AppRole.resident;
 
   String get label {
     switch (this) {
       case AppRole.admin:
+        return 'Admin';
+      case AppRole.deru:
         return 'DERU';
       case AppRole.official:
         return 'Official';

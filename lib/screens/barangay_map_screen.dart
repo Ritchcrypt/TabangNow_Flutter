@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../widgets/dao_boundary_layer.dart';
+
 import '../core/tabangnow_theme.dart';
 import '../services/auth_service.dart';
 import '../services/barangay_map_service.dart';
@@ -408,9 +410,11 @@ class _BarangayMapScreenState extends State<BarangayMapScreen> {
                             userAgentPackageName:
                                 'com.example.tabangnow_flutter',
                           ),
+                          const DaoBoundaryLayer(),
                           MarkerLayer(markers: _pinMarkers()),
                           const RichAttributionWidget(
                             attributions: <SourceAttribution>[
+                TextSourceAttribution(DaoBoundaryLayer.attribution),
                               TextSourceAttribution(
                                 'OpenStreetMap contributors',
                               ),

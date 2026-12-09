@@ -44,6 +44,9 @@ class AppModuleDefinition {
 
   String labelFor(AppRole role) {
     switch (id) {
+      case AppModuleId.officialRoster:
+        return role == AppRole.deru ? 'DERU Roster' : defaultLabel;
+
       case AppModuleId.incidents:
         switch (role) {
           case AppRole.resident:

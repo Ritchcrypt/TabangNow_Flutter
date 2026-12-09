@@ -69,7 +69,7 @@ class _StaffChatScreenState extends State<StaffChatScreen> with WidgetsBindingOb
   Widget build(BuildContext context) {
     final query = _search.text.trim().toLowerCase();
     final contacts = _contacts.where((c) => '${c['name']} ${c['role']}'.toLowerCase().contains(query)).toList();
-    return Scaffold(appBar: AppBar(title: const Text('Staff Chat'), actions: [IconButton(tooltip: 'Refresh', onPressed: _refresh, icon: const Icon(Icons.refresh))]),
+    return Scaffold(appBar: AppBar(shape: Border(bottom: BorderSide(color: Theme.of(context).dividerColor)), title: const Text('Staff Chat'), actions: [IconButton(tooltip: 'Refresh', onPressed: _refresh, icon: const Icon(Icons.refresh))]),
       body: SafeArea(child: Column(children: [
         Padding(padding: const EdgeInsets.all(12), child: TextField(controller: _search, onChanged: (_) => setState(() {}), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search staff'))),
         if (_error != null) Padding(padding: const EdgeInsets.all(8), child: Text(_error!)),
@@ -235,7 +235,7 @@ class _ConversationState extends State<_Conversation> with WidgetsBindingObserve
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Scaffold(appBar: AppBar(title: Row(children: [_StaffAvatar(service: widget.service, contact: widget.contact), const SizedBox(width: 8), Expanded(child: Text('${widget.contact['name']}', overflow: TextOverflow.ellipsis))]), actions: [IconButton(tooltip: 'Clear my history', onPressed: _clearing || _sending ? null : _clear, icon: const Icon(Icons.delete_outline))]),
+    return Scaffold(appBar: AppBar(shape: Border(bottom: BorderSide(color: Theme.of(context).dividerColor)), title: Row(children: [_StaffAvatar(service: widget.service, contact: widget.contact), const SizedBox(width: 8), Expanded(child: Text('${widget.contact['name']}', overflow: TextOverflow.ellipsis))]), actions: [IconButton(tooltip: 'Clear my history', onPressed: _clearing || _sending ? null : _clear, icon: const Icon(Icons.delete_outline))]),
       body: SafeArea(child: Column(children: [
         if (_error != null) Padding(padding: const EdgeInsets.all(8), child: Text(_error!, style: TextStyle(color: colors.error))),
         if (_sendError != null) Padding(padding: const EdgeInsets.all(8), child: Text(_sendError!, style: TextStyle(color: colors.error))),

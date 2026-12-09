@@ -5,9 +5,9 @@ import 'package:tabangnow_flutter/core/app_role.dart';
 import 'package:tabangnow_flutter/core/module_registry.dart';
 
 void main() {
-  test('Official Roster is available only to active supported Official roles', () {
+  test('Official Roster is available to separate Official and DERU roles', () {
     for (final role in AppRole.values) {
-      expect(ModuleRegistry.canAccess(role, AppModuleId.officialRoster), role == AppRole.official);
+      expect(ModuleRegistry.canAccess(role, AppModuleId.officialRoster), role == AppRole.official || role == AppRole.deru);
     }
   });
   test('retired roster implementation is absent and official endpoints are used', () {

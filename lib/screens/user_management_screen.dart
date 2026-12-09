@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../core/presence_label.dart';
+
 import '../core/app_capabilities.dart';
 import '../core/app_role.dart';
 import '../core/tabangnow_theme.dart';
@@ -575,7 +577,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      'Manage DERU, official, and resident accounts.',
+                      'Manage Admin, DERU, official, and resident accounts.',
                       style: TextStyle(color: palette.textMuted),
                     ),
                   ],
@@ -891,7 +893,10 @@ class _UserCard extends StatelessWidget {
                 _PresenceBadge(online: user['online'] == true),
               ],
             ),
-            const SizedBox(height: 13),
+            const SizedBox(height: 6),
+            Text(presenceLabel(online: user['online'] == true, lastSeen: user['last_seen_at']),
+              style: TextStyle(color: palette.textMuted, fontSize: 11)),
+            const SizedBox(height: 7),
             _CardLine(
               icon: Icons.email_outlined,
               value: _text(user['email'], '—'),

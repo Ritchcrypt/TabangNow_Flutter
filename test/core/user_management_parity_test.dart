@@ -81,7 +81,7 @@ void main() {
 
       for (final marker in <String>[
         "'Users'",
-        'Manage DERU, official, and resident accounts.',
+        'Manage Admin, DERU, official, and resident accounts.',
         'Total Users',
         'Online',
         'Offline',
@@ -131,7 +131,7 @@ void main() {
       'Create User',
       'Save Changes',
       'Select a supported account role before saving.',
-      "'label': 'DERU'",
+      "'label': 'Admin'",
     ]) {
       expect(
         form,

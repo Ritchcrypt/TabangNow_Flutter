@@ -29,7 +29,9 @@ class _OfficialRosterScreenState extends State<OfficialRosterScreen> {
   int _page = 1;
   String? _error;
 
-  bool get _allowed => const ['official', 'dao'].contains(
+  bool get _isDeru => widget.user['role']?.toString().trim().toLowerCase() == 'deru';
+  String get _rosterName => _isDeru ? 'DERU Roster' : 'Official Roster';
+  bool get _allowed => const ['official', 'dao', 'deru'].contains(
     widget.user['role']?.toString().trim().toLowerCase());
 
   @override
@@ -78,7 +80,7 @@ class _OfficialRosterScreenState extends State<OfficialRosterScreen> {
     } on AuthException catch (e) {
       if (mounted) setState(() { _error = e.toString(); });
     } catch (_) {
-      if (mounted) setState(() { _error = 'Unable to load Official Roster. Please retry.'; });
+      if (mounted) setState(() { _error = 'Unable to load $_rosterName. Please retry.'; });
     } finally {
       if (mounted) setState(() { _busy = false; });
     }
@@ -99,7 +101,7 @@ class _OfficialRosterScreenState extends State<OfficialRosterScreen> {
         padding: const EdgeInsets.all(16),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          Text('Official Roster', style: Theme.of(context).textTheme.headlineSmall),
+          Text(_rosterName, style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, children: [
             OutlinedButton(onPressed: widget.onOpenIncidents, child: const Text('Incidents')),
@@ -112,7 +114,7 @@ class _OfficialRosterScreenState extends State<OfficialRosterScreen> {
           ],
           if (_data.isNotEmpty) ...[
             Wrap(spacing: 8, children: [
-              Chip(label: Text('Active officials: $total')),
+              Chip(label: Text(_isDeru ? 'Active DERU: $total' : 'Active officials: $total')),
               Chip(label: Text('On duty: $duty')),
               Chip(label: Text('Off duty: ${total - duty}')),
             ]),
@@ -136,7 +138,7 @@ class _OfficialRosterScreenState extends State<OfficialRosterScreen> {
                 FilledButton(onPressed: _busy ? null : () => _load(_page, save: true), child: const Text('Save duty status')),
               ]),
             )),
-            if (rows.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('No active officials.')),
+            if (rows.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(_isDeru ? 'No active DERU responders.' : 'No active officials.')),
             for (final row in rows) Card(color: theme.surface, child: ListTile(
               leading: ClipOval(child: SizedBox(width: 44, height: 44,
                 child: row['has_photo'] == true

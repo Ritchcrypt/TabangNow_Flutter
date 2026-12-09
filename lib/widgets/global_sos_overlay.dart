@@ -94,7 +94,7 @@ class _GlobalSosOverlayState extends State<GlobalSosOverlay> {
             ),
             title: const Text('Confirm Emergency SOS'),
             content: const Text(
-              'This will prepare a distress signal for TabangNow DERU and Officials. '
+              'This will prepare a distress signal for TabangNow Admin, DERU and Officials. '
               'Continue only if you need emergency assistance. Accidental or false alerts can delay responders.',
             ),
             actions: <Widget>[

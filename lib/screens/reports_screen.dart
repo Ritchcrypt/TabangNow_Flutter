@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../widgets/record_scroll_panel.dart';
+
 import '../core/app_capabilities.dart';
 import '../core/app_role.dart';
 import '../core/report_presentation.dart';
@@ -632,18 +634,15 @@ class _ReportsScreenState extends State<ReportsScreen> {
                           'No records match the selected category, date range and search.',
                     )
                   else
-                    for (
-                      var index = 0;
-                      index < records.length;
-                      index++
-                    ) ...<Widget>[
-                      _RecordCard(
-                        record: records[index],
-                        onTap: () => _showRecordPreview(records[index]),
-                      ),
-                      if (index != records.length - 1)
-                        const Divider(height: 24),
-                    ],
+                    RecordScrollPanel(maxHeight: 480, children: <Widget>[
+                      for (var index = 0; index < records.length; index++) ...<Widget>[
+                        _RecordCard(
+                          record: records[index],
+                          onTap: () => _showRecordPreview(records[index]),
+                        ),
+                        if (index != records.length - 1) const Divider(height: 24),
+                      ],
+                    ]),
                 ],
               ),
             ),

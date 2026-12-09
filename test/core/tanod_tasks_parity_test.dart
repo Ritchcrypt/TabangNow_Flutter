@@ -17,7 +17,7 @@ void main() {
     expect(AppModuleId.values.map((id) => id.name), isNot(contains('tanodAlerts')));
     expect(AppModuleId.values.map((id) => id.name), isNot(contains('tanodTasks')));
     expect(AppCapability.values.map((id) => id.name), isNot(contains('manageTanodTasks')));
-    expect(AppRole.admin.label, 'DERU');
+    expect(AppRole.admin.label, 'Admin');
     expect(AppRoleX.fromRaw('dao'), AppRole.official);
     final home = File('lib/screens/home_screen.dart').readAsStringSync();
     for (final target in ['tanodAlerts', 'tanodTasks']) {

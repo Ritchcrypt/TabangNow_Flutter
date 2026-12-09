@@ -39,7 +39,9 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
   List<Map<String, dynamic>> _presets = <Map<String, dynamic>>[];
   bool _canManagePresets = false;
   bool _canEdit = false;
+  bool _apiCanCreate = false;
   bool _canAttachPhoto = false;
+  bool _openingCreate = false;
 
   int _currentPage = 1;
   int _lastPage = 1;
@@ -52,6 +54,8 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
 
   bool get _canManage =>
       _capabilities.allows(AppCapability.manageAnnouncements);
+
+  bool get _canPost => _apiCanCreate && _role == AppRole.admin && _canManage;
 
   @override
   void initState() {
@@ -104,8 +108,9 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
         _presets = _mapList(options['presets']);
         _canManagePresets = options['can_manage_presets'] == true;
         final permissions = _map(response['permissions']);
+        _apiCanCreate = permissions['can_create'] == true;
         _canEdit = _role == AppRole.admin && permissions['can_edit'] == true;
-        _canAttachPhoto = _role == AppRole.admin && permissions['can_attach_photo'] == true;
+        _canAttachPhoto = (_role == AppRole.admin) && permissions['can_attach_photo'] == true;
 
         final optionBarangays = _mapList(options['barangays']);
 
@@ -135,10 +140,16 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
   }
 
   Future<void> _openCreate() async {
-    if (!_canManage) {
-      return;
+    if (!_canPost || _openingCreate) return;
+    _openingCreate = true;
+    try {
+      await _openCreateForm();
+    } finally {
+      _openingCreate = false;
     }
+  }
 
+  Future<void> _openCreateForm() async {
     var barangays = _barangays;
 
     if (barangays.isEmpty) {
@@ -181,6 +192,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
           presets: _presets,
           canManagePresets: _canManagePresets,
           canAttachPhoto: _canAttachPhoto,
+          canActivateCalamityMode: true,
         ),
       ),
     );
@@ -268,7 +280,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 18, 16, 32),
         children: <Widget>[
-          _Header(canManage: _canManage, onPost: _openCreate),
+          _Header(canManage: _canPost, onPost: _openCreate),
           const SizedBox(height: 16),
 
           if (_loading)
@@ -279,7 +291,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
           else if (_error != null)
             _ErrorCard(message: _error!, onRetry: _load)
           else if (_announcements.isEmpty)
-            _EmptyCard(canManage: _canManage, onPost: _openCreate)
+            _EmptyCard(canManage: _canPost, onPost: _openCreate)
           else
             for (
               var index = 0;
@@ -316,7 +328,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
           ],
 
           const SizedBox(height: 10),
-          if (!_canManage)
+          if (!_canPost)
             Text(
               'Only active announcements intended for this account role are shown.',
               textAlign: TextAlign.center,

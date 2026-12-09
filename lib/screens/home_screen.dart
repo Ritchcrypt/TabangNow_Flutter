@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import '../widgets/record_scroll_panel.dart';
 import '../core/module_order.dart';
 
 import '../core/tabangnow_theme.dart';
@@ -495,7 +497,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _openGlobalNotification(NotificationOpenTarget target) async {
     switch (target.module) {
       case 'staffChat':
-        if (_appRole == AppRole.admin || _appRole == AppRole.official) {
+        if (_appRole == AppRole.admin || _appRole == AppRole.official || _appRole == AppRole.deru) {
           await Navigator.of(context).push<void>(MaterialPageRoute<void>(
             builder: (_) => StaffChatScreen(
               service: StaffChatService(authService: _authService),
@@ -685,7 +687,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           SizedBox(width: MediaQuery.sizeOf(context).width >= 360 ? 8 : 4),
           GlobalThemeButton(user: widget.user, authService: _authService),
           SizedBox(width: MediaQuery.sizeOf(context).width >= 360 ? 8 : 4),
-          if (_role == 'admin' || _role == 'official' || _role == 'dao') ...[
+          if (_role == 'admin' || _role == 'official' || _role == 'dao' || _role == 'deru') ...[
             StaffChatButton(key: ValueKey(widget.user['id']), authService: _authService),
             SizedBox(width: MediaQuery.sizeOf(context).width >= 360 ? 8 : 4),
           ],
@@ -1027,7 +1029,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final metrics = _dashboardSummaryCards(summary);
 
     final isAdminOrOfficial =
-        _role == 'admin' || _role == 'official' || _role == 'dao';
+        _role == 'admin' || _role == 'official' || _role == 'dao' || _role == 'deru';
     final showRecentActivity = _role != 'resident';
 
     return RefreshIndicator(
@@ -1062,8 +1064,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         width: cardWidth,
                         child: _SummaryCard(
                           metric: metric,
-                          onTap: (_role == 'official' || _role == 'dao') && metric.label == 'Officials On Duty'
-                              ? null : () => _openDashboardMetric(metric),
+                          onTap: () => _openDashboardMetric(metric),
                         ),
                       ),
                     )
@@ -1108,9 +1109,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _selectModule(_HomeModule.incidents);
         return;
 
+      case 'deru':
       case 'official':
       case 'dao':
-        if (metric.label == 'Officials On Duty') {
+        if (metric.label == 'Officials On Duty' || metric.label == 'DERU On Duty') {
           _selectModule(_HomeModule.officialRoster);
           return;
         }
@@ -1173,6 +1175,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ];
 
+      case 'deru':
       case 'official':
       case 'dao':
         final activeIncidents = (int.tryParse(value('active_incidents')) ?? 0) +
@@ -1213,7 +1216,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             border: const Color(0xFF6EE7B7),
           ),
           _DashboardMetric(
-            label: 'Officials On Duty',
+            label: _role == 'deru' ? 'DERU On Duty' : 'Officials On Duty',
             value: summary['officials_on_duty']?.toString() ?? '—',
             icon: Icons.groups_rounded,
             accent: const Color(0xFF4338CA),
@@ -1343,6 +1346,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static String _roleLabel(String role) {
     switch (role) {
       case 'admin':
+        return 'Admin';
+      case 'deru':
         return 'DERU';
       case 'official':
       case 'dao':
@@ -1717,7 +1722,7 @@ class _WeatherDisasterCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                  'Automatic Weather Advisory',
+                  'Weather Advisory',
                   style: TextStyle(
                     color: riskColor,
                     fontSize: 13,
@@ -1800,7 +1805,7 @@ class _WeatherDisasterCard extends StatelessWidget {
                   ),
                   SizedBox(height: 5),
                   Text(
-                    'Admin or official can post a disaster-related announcement in the Announcements module.',
+                    'Admin can post a disaster-related announcement in the Announcements module.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: TabangNowTheme.of(context).textMuted,
@@ -2070,7 +2075,7 @@ class _RecentActivityPanel extends StatelessWidget {
               ),
             )
           else
-            ...incidents.take(8).map((incident) {
+            RecordScrollPanel(children: incidents.take(8).map((incident) {
               final title =
                   incident['title']?.toString() ??
                   incident['incident_title']?.toString() ??
@@ -2204,7 +2209,7 @@ class _RecentActivityPanel extends StatelessWidget {
                   ),
                 ),
               );
-            }),
+            }).toList()),
         ],
       ),
     );

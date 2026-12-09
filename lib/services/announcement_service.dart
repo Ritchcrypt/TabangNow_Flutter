@@ -37,8 +37,13 @@ class AnnouncementService {
     required List<int> barangayIds,
     required bool calamityMode,
     required bool showInWeatherFeed,
+    bool residentEmergencyBroadcast = false,
+    List<String>? quickAnnouncementKeys,
     PlatformFile? photo,
   }) async {
+    if (quickAnnouncementKeys != null && photo != null) {
+      throw const AuthException('Quick announcements cannot include a photo.');
+    }
     if (photo != null) {
       return _multipart('/api/v1/announcements', <String, String>{
         'title': title.trim(), 'announcement_preset_key': presetKey,
@@ -46,6 +51,7 @@ class AnnouncementService {
         'audience': audience,
         'activate_calamity_mode': calamityMode ? '1' : '0',
         'show_in_weather_feed': showInWeatherFeed ? '1' : '0',
+        'resident_emergency_broadcast': residentEmergencyBroadcast ? '1' : '0',
         for (var i = 0; i < barangayIds.length; i++) 'barangay_ids[$i]': barangayIds[i].toString(),
       }, photo);
     }
@@ -56,6 +62,7 @@ class AnnouncementService {
         body: jsonEncode(<String, dynamic>{
           'title': title.trim(),
           'announcement_preset_key': presetKey,
+          'quick_announcement_keys': ?quickAnnouncementKeys,
           'content': content.trim(),
           'category': category,
           'priority': priority,
@@ -63,6 +70,7 @@ class AnnouncementService {
           'barangay_ids': barangayIds,
           'activate_calamity_mode': calamityMode,
           'show_in_weather_feed': showInWeatherFeed,
+          'resident_emergency_broadcast': residentEmergencyBroadcast,
         }),
       ),
     );
@@ -76,7 +84,7 @@ class AnnouncementService {
      * backend builds. For compatibility with the current feature branch,
      * reuse the established incident create-options endpoint, which already
      * returns the same canonical Dao barangay records to announcement
-     * managers (admin/official roles).
+     * managers (admin role).
      */
     final response = await _request(
       () async => _client.get(
@@ -108,6 +116,8 @@ class AnnouncementService {
     String? key,
     String? title,
     String? content,
+    bool? quickEnabled,
+    String? quickIcon,
   }) async {
     final result = await _request(() async => _client.post(
       Uri.parse('$baseUrl/api/v1/announcements/presets'),
@@ -117,6 +127,8 @@ class AnnouncementService {
         'preset_key': ?key,
         'preset_title': ?title,
         'preset_content': ?content,
+        'quick_enabled': ?quickEnabled,
+        'quick_icon': ?quickIcon,
       }),
     ));
     final data = result['data'];

@@ -10,6 +10,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../widgets/dao_boundary_layer.dart';
+
 import '../services/auth_service.dart';
 import '../services/incident_service.dart';
 
@@ -611,7 +613,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
                   ),
                 ],
               ),
-              if (_role == 'admin' && point != null) ...<Widget>[
+              if (const ['admin', 'deru', 'official', 'dao'].contains(_role) && point != null) ...<Widget>[
                 const SizedBox(height: 4),
                 SizedBox(
                   width: double.infinity,
@@ -764,9 +766,9 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
                 'incident-responder-${widget.incidentId}-${safeSelectedResponderId ?? -1}-${responders.length}',
               ),
               initialValue: safeSelectedResponderId ?? -1,
-              decoration: const InputDecoration(
-                labelText: 'Response official',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                labelText: _role == 'deru' ? 'DERU responder' : 'Response official',
+                border: const OutlineInputBorder(),
               ),
               items: <DropdownMenuItem<int>>[
                 const DropdownMenuItem<int>(
@@ -1270,6 +1272,7 @@ class _IncidentMap extends StatelessWidget {
               urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
               userAgentPackageName: 'com.example.tabangnow_flutter',
             ),
+            const DaoBoundaryLayer(),
             if (point != null)
               MarkerLayer(
                 markers: <Marker>[
@@ -1298,6 +1301,7 @@ class _IncidentMap extends StatelessWidget {
               ),
             const RichAttributionWidget(
               attributions: <SourceAttribution>[
+                TextSourceAttribution(DaoBoundaryLayer.attribution),
                 TextSourceAttribution('OpenStreetMap contributors'),
               ],
             ),
@@ -1325,6 +1329,7 @@ class _FullMapPreviewScreen extends StatelessWidget {
             urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
             userAgentPackageName: 'com.example.tabangnow_flutter',
           ),
+          const DaoBoundaryLayer(),
           MarkerLayer(
             markers: <Marker>[
               Marker(
@@ -1341,6 +1346,7 @@ class _FullMapPreviewScreen extends StatelessWidget {
           ),
           const RichAttributionWidget(
             attributions: <SourceAttribution>[
+                TextSourceAttribution(DaoBoundaryLayer.attribution),
               TextSourceAttribution('OpenStreetMap contributors'),
             ],
           ),

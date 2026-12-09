@@ -1307,6 +1307,9 @@ String _pretty(String value) {
     return 'Escalation Agencies Updated';
   }
   if (value == 'admin') {
+    return 'Admin';
+  }
+  if (value == 'deru') {
     return 'DERU';
   }
   return value

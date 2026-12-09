@@ -15,7 +15,7 @@ void main() {
     final screen = File('lib/screens/staff_chat_screen.dart').readAsStringSync();
     expect(
       home,
-      matches(RegExp(r"if \(_role == 'admin' \|\| _role == 'official' \|\| _role == 'dao'\)\s*\.\.\.\[\s*StaffChatButton\(")),
+      matches(RegExp(r"if \(_role == 'admin' \|\| _role == 'official' \|\| _role == 'dao' \|\| _role == 'deru'\)\s*\.\.\.\[\s*StaffChatButton\(")),
     );
     expect(RegExp(r'\bStaffChatButton\(').allMatches(home).length, 1);
     expect(home, contains("StaffChatButton(key: ValueKey(widget.user['id']), authService: _authService)"));

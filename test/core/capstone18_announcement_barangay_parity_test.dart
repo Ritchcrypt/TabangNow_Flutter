@@ -23,7 +23,7 @@ void main() {
       'Choose the barangays to receive this announcement',
       'barangayIds: _selectedBarangayIds.toList()..sort()',
       "audience: _calamityMode ? 'everyone' : _audience,",
-      "value: _calamityMode ? 'everyone' : _audience,",
+      "value: !_quickMode && _calamityMode ? 'everyone' : _audience,",
       'key: ValueKey(effective)',
     ]) {
       expect(create, contains(marker));

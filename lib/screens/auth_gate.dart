@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/public_auth_background.dart';
+
 import '../core/global_theme_controller.dart';
 import '../core/app_role.dart';
 
@@ -59,7 +61,7 @@ class _AuthGateState extends State<AuthGate> {
       await _authService.clearToken();
     }
     throw const AuthException(
-      'This account role is no longer supported. Contact DERU for account review.',
+      'This account role is no longer supported. Contact Admin for account review.',
     );
   }
 
@@ -262,7 +264,7 @@ class _AuthGateState extends State<AuthGate> {
 
     return Scaffold(
       backgroundColor: const Color(0xFFF4F7FB),
-      body: SafeArea(
+      body: PublicAuthBackground(tint: const Color(0xFFF4F7FB), child: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(22, 30, 22, 30),
           child: Center(
@@ -522,7 +524,7 @@ class _AuthGateState extends State<AuthGate> {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 }

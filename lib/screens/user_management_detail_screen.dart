@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../core/presence_label.dart';
+
 import '../core/tabangnow_theme.dart';
 import '../core/app_role.dart';
 import '../services/user_management_service.dart';
@@ -464,7 +466,7 @@ class _UserManagementDetailScreenState
               ),
               _InfoLine(
                 label: 'Presence',
-                value: online ? 'Online' : 'Offline',
+                value: presenceLabel(online: online, lastSeen: _user['last_seen_at']),
               ),
               _InfoLine(
                 label: 'Joined Date',

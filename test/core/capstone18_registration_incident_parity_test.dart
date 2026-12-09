@@ -19,7 +19,7 @@ void main() {
     expect(service, isNot(contains('age_confirmation')));
     expect(screen, contains('Date of birth (18+)'));
     expect(screen, contains('SearchableBarangayPicker'));
-    expect(screen, contains('DERU approval is required before login.'));
+    expect(screen, contains('Admin approval is required before login.'));
     expect(screen, contains('_dateOfBirthController'));
     expect(screen, isNot(contains('_ageConfirmed')));
     expect(screen, isNot(contains('CheckboxListTile(')));
@@ -52,7 +52,7 @@ void main() {
     expect(result['approval_required'], isTrue);
   });
 
-  test('only DERU incident reports can authoritatively set severity', () {
+  test('only Admin incident reports can authoritatively set severity', () {
     final source = File(
       'lib/screens/report_incident_screen.dart',
     ).readAsStringSync();
@@ -60,7 +60,7 @@ void main() {
     expect(source, contains('bool get _canAssessSeverity'));
     expect(source, contains("_role == 'admin';"));
     expect(source, isNot(contains("_role == 'admin' || _role == 'official'")));
-    expect(source, contains('Pending assessment by DERU.'));
+    expect(source, contains('Pending assessment by Admin.'));
     expect(source, contains('Severity assessment'));
     expect(
       source,
